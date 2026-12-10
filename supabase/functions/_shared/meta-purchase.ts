@@ -32,8 +32,8 @@ export async function sendMetaPurchase(admin:SupabaseClient, order:any):Promise<
    if(insertError)throw insertError;
    logId=created.id;
   }
-  const email=String(order.customer_email||"").trim().toLowerCase().replace(/\\s+/g,"");
-  const phone=String(order.customer_contact||"").replace(/\\D/g,"");
+  const email=String(order.customer_email||"").trim().toLowerCase().replace(/\s+/g,"");
+  const phone=String(order.customer_contact||"").replace(/\D/g,"");
   const appBase=String(Deno.env.get("APP_BASE_URL")||"").replace(/\/$/,"");
   const sourceUrl=String(order.event_source_url||(appBase?appBase+"/pay/"+(product?.slug||""):""));
   if(!sourceUrl)throw new Error("URL de origem do checkout não disponível.");
