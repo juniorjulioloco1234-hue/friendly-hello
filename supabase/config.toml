@@ -1,0 +1,10 @@
+project_id = "pay-now"
+
+[functions.pay-create-charge]
+verify_jwt = false
+
+[functions.pay-webhook]
+verify_jwt = false
+
+[functions.reconcile-pending]
+verify_jwt = false
