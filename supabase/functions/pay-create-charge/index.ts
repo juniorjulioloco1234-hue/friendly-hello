@@ -55,9 +55,10 @@ Deno.serve(async req => {
     const {error:orderError}=await admin.from("orders").insert({
       id:orderId,user_id:ownerId,merchant_id:ownerId,product_id:product.id,customer_id:customer.id,
       idempotency_key:orderId,method,currency:rule.currency,amount,fee,net,state:"pending",
-      event_source_url:eventSourceUrl,bumps:validBumps||[],customer_name:name,customer_email:email,customer_contact:phone||null
+      bumps:validBumps||[],customer_name:name,customer_email:email,customer_contact:phone||null
     });
     if(orderError) throw orderError;
+    if(eventSourceUrl){try{await admin.from("orders").update({event_source_url:eventSourceUrl}).eq("id",orderId);}catch{/* optional tracking metadata must not block payment */}}
 
     const [{data:integration,error:integrationError},{data:secret,error:secretError}]=await Promise.all([
       admin.from("merchant_integrations").select("pay_merchant_id,pay_wallet_id").eq("user_id",ownerId).maybeSingle(),
