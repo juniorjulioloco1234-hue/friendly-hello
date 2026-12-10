@@ -31,6 +31,15 @@ Deno.serve(async (req) => {
     }
     if (req.method === "POST") {
       const body = await req.json();
+      if (body.action === "test") {
+        const { data: saved, error: lookupError } = await admin.from("merchant_integrations").select("pay_merchant_id,pay_wallet_id,pay_api_key").eq("user_id", user.id).maybeSingle();
+        if (lookupError) throw lookupError;
+        if (!saved?.pay_api_key || !saved?.pay_merchant_id) return json({ error: "Configure primeiro as credenciais PAY." }, 400);
+        const headers: Record<string,string> = { Authorization: "Bearer " + saved.pay_api_key, "X-Merchant-Id": saved.pay_merchant_id };
+        if (saved.pay_wallet_id) headers["X-Wallet-Id"] = saved.pay_wallet_id;
+        const response = await fetch("https://pay.co.mz/api/public/v1/charges?limit=1", { headers });
+        return json({ connected: response.ok, status: response.status }, response.ok ? 200 : 502);
+      }
       const allowed = ["pay_merchant_id", "pay_wallet_id", "pay_api_key", "pay_webhook_secret", "pushcut_url", "pushcut_enabled"];
       const row: Record<string, unknown> = { user_id: user.id, merchant_id: user.id, updated_at: new Date().toISOString() };
       for (const key of allowed) if (Object.prototype.hasOwnProperty.call(body, key)) row[key] = body[key];
