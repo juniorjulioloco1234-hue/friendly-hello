@@ -11,12 +11,18 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as PaySlugRouteImport } from './routes/pay.$slug'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as RegistoRouteImport } from './routes/registo'
+import { Route as RecuperarPasswordRouteImport } from './routes/recuperar-password'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginRoute = LoginRouteImport.update({ id: '/login', path: '/login', getParentRoute: () => rootRouteImport } as any)
+const RegistoRoute = RegistoRouteImport.update({ id: '/registo', path: '/registo', getParentRoute: () => rootRouteImport } as any)
+const RecuperarPasswordRoute = RecuperarPasswordRouteImport.update({ id: '/recuperar-password', path: '/recuperar-password', getParentRoute: () => rootRouteImport } as any)
 const PaySlugRoute = PaySlugRouteImport.update({
   id: '/pay/$slug',
   path: '/pay/$slug',
@@ -38,10 +44,10 @@ export interface FileRoutesById {
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/pay/$slug'
+  fullPaths: '/' | '/pay/$slug' | '/login' | '/registo' | '/recuperar-password'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/pay/$slug'
-  id: '__root__' | '/' | '/pay/$slug'
+  to: '/' | '/pay/$slug' | '/login' | '/registo' | '/recuperar-password'
+  id: '__root__' | '/' | '/pay/$slug' | '/login' | '/registo' | '/recuperar-password'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -58,7 +64,7 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/pay/$slug': {
+    '/login': { id: '/login'; path: '/login'; fullPath: '/login'; preLoaderRoute: typeof LoginRouteImport; parentRoute: typeof rootRouteImport }\n    '/registo': { id: '/registo'; path: '/registo'; fullPath: '/registo'; preLoaderRoute: typeof RegistoRouteImport; parentRoute: typeof rootRouteImport }\n    '/recuperar-password': { id: '/recuperar-password'; path: '/recuperar-password'; fullPath: '/recuperar-password'; preLoaderRoute: typeof RecuperarPasswordRouteImport; parentRoute: typeof rootRouteImport }\n    '/pay/$slug': {
       id: '/pay/$slug'
       path: '/pay/$slug'
       fullPath: '/pay/$slug'
@@ -70,7 +76,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  PaySlugRoute: PaySlugRoute,
+  PaySlugRoute: PaySlugRoute,\n  LoginRoute: LoginRoute,\n  RegistoRoute: RegistoRoute,\n  RecuperarPasswordRoute: RecuperarPasswordRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
