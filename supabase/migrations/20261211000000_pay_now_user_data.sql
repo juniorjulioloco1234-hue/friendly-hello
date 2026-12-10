@@ -45,7 +45,7 @@ create index if not exists notification_logs_user_id_created_idx on public.notif
 create or replace function public.sync_paynow_ownership()
 returns trigger language plpgsql set search_path='' as $$
 begin
-  if new.user_id is null then new.user_id := auth.uid(); end if;
+  if new.user_id is null then new.user_id := coalesce(auth.uid(), new.merchant_id); end if;
   if new.user_id is not null then new.merchant_id := new.user_id; end if;
   return new;
 end; $$;
@@ -104,9 +104,11 @@ grant select on public.merchant_integration_status to authenticated;
 alter table public.webhook_events alter column event_id set not null;
 create unique index if not exists webhook_events_event_id_uidx on public.webhook_events(event_id);
 drop policy if exists webhook_service_only on public.webhook_events;
-drop policy if exists user_owns_rows on public.webhook_events;
-create policy webhook_service_only on public.webhook_events for all using (false) with check (false);
+drop policy if exists webhook_owner_read on public.webhook_events;
+create policy webhook_service_only on public.webhook_events for all to authenticated using (false) with check (false);
+create policy webhook_owner_read on public.webhook_events for select to authenticated using (user_id=auth.uid());
 revoke all on public.webhook_events from anon,authenticated;
+grant select on public.webhook_events to authenticated;
 grant all on public.webhook_events to service_role;
 
 -- Notification preferences are private to each account.
