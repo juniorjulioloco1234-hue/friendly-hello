@@ -21,7 +21,7 @@ Deno.serve(async req=>{
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(integration.pay_webhook_secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const expected=hex(new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(ts+"."+raw))));
   if(!safeEqual(expected,match[2].toLowerCase()))return json({error:"invalid_signature"},401);
-  const {error:dedupe}=await sb.from("webhook_events").insert({event_id:eventId,event,payload});
+  const reference=payload.data?.reference;\n  const {data:linkedOrder}=reference?await sb.from("orders").select("user_id,merchant_id").eq("reference",reference).maybeSingle():{data:null};\n  const {error:dedupe}=await sb.from("webhook_events").insert({user_id:linkedOrder?.user_id||linkedOrder?.merchant_id||null,event_id:eventId,event,payload});
   if(dedupe?.code==="23505")return json({received:true,duplicate:true});
   if(dedupe)return json({error:"event_store_failed"},500);
   const reference=payload.data?.reference;
