@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { sendMetaPurchase } from "../_shared/meta-purchase.ts";
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,x-client-info,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
 const admin=()=>createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
@@ -7,7 +9,7 @@ Deno.serve(async req=>{
  if(req.method!=="POST")return json({error:"method_not_allowed"},405);
  if(req.headers.get("x-cron-secret")!==Deno.env.get("CRON_SECRET"))return json({error:"unauthorized"},401);
  const sb=admin();
- const {data:orders,error}=await sb.from("orders").select("id,merchant_id,reference,state").in("state",["created","pending","processing"]).not("reference","is",null).limit(100);
+ const {data:orders,error}=await sb.from("orders").select("id,user_id,merchant_id,product_id,reference,state").in("state",["created","pending","processing"]).not("reference","is",null).limit(100);
  if(error)return json({error:"orders_lookup_failed"},500);
  let checked=0;
  for(const order of orders||[]){
@@ -25,7 +27,7 @@ Deno.serve(async req=>{
     const status=String(data.status||"").toLowerCase();
     const normalized=["paid","successful","succeeded","completed"].includes(status)?"successful":
       ["failed","cancelled","expired","reversed"].includes(status)?"failed":status;
-    if(["successful","failed"].includes(normalized))await sb.from("orders").update({state:normalized,paid_at:normalized==="successful"?new Date().toISOString():null}).eq("id",order.id);
+    if(["successful","failed"].includes(normalized)){\n     const {data:updated,error:updateError}=await sb.from("orders").update({state:normalized,paid_at:normalized==="successful"?new Date().toISOString():null}).eq("id",order.id).in("state",["created","pending","processing"]).select("*").maybeSingle();\n     if(updateError)throw updateError;\n     if(updated&&normalized==="successful")EdgeRuntime.waitUntil(sendMetaPurchase(sb,updated).catch(error=>console.error("meta-purchase-dispatch",error)));\n    }
     checked++;
    }
   }catch{/* retry on next cron tick */}
