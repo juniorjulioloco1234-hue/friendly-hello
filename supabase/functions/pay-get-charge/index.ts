@@ -1,22 +1,33 @@
-// Supabase Edge Function. Deploy with --no-verify-jwt only for public webhook endpoints.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-const cors = { "Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods":"POST, GET, OPTIONS" };
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,x-client-info,apikey,content-type","Access-Control-Allow-Methods":"GET,OPTIONS"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
-const supabase=()=>createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-
+const admin=()=>createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
+ if(req.method!=="GET")return json({error:"Método não permitido."},405);
  try{
-  const auth=req.headers.get("Authorization");if(!auth)return json({error:"unauthorized"},401);
-  const sb=supabase();const {data:{user}}=await sb.auth.getUser(auth.replace(/^Bearer\s+/i,""));if(!user)return json({error:"unauthorized"},401);
-  const reference=new URL(req.url).searchParams.get("reference");if(!reference)return json({error:"reference_required"},400);
-  const {data:order}=await sb.from("orders").select("id,reference,state,merchant_id").eq("reference",reference).eq("merchant_id",user.id).single();
-  if(!order)return json({error:"not_found"},404);
-  const [{data:integration},{data:secret}]=await Promise.all([sb.from("merchant_integrations").select("pay_merchant_id,pay_wallet_id").eq("merchant_id",user.id).single(),sb.from("merchant_secrets").select("pay_api_key").eq("user_id",user.id).maybeSingle()]);
-  if(!secret?.pay_api_key||!integration?.pay_merchant_id)return json({error:"Credenciais PAY indisponíveis."},503);
-  const response=await fetch("https://pay.co.mz/api/public/v1/charges?reference="+encodeURIComponent(reference),{headers:{"Authorization":"Bearer "+secret.pay_api_key,"X-Merchant-Id":integration.pay_merchant_id,"X-Wallet-Id":integration.pay_wallet_id}});
-  const result=await response.json().catch(()=>({}));if(!response.ok)return json({error:result.error||"Falha ao consultar pagamento."},response.status);
-  const state=result.status||order.state;await sb.from("orders").update({state}).eq("id",order.id);
-  return json({reference,state,checkout_url:result.checkout_url});
- }catch(_){return json({error:"Erro ao consultar pagamento."},500)}
+  const id=new URL(req.url).searchParams.get("order_id");
+  if(!id)return json({error:"order_id obrigatório."},400);
+  const sb=admin();
+  // The order UUID is a high-entropy checkout capability. Only payment state is exposed.
+  const {data:order,error}=await sb.from("orders").select("id,reference,state,merchant_id").eq("id",id).maybeSingle();
+  if(error)throw error;
+  if(!order)return json({error:"Encomenda não encontrada."},404);
+  if(!order.reference)return json({state:order.state});
+  const [{data:integration},{data:secret}]=await Promise.all([
+   sb.from("merchant_integrations").select("pay_merchant_id,pay_wallet_id").eq("merchant_id",order.merchant_id).maybeSingle(),
+   sb.from("merchant_secrets").select("pay_api_key").eq("user_id",order.merchant_id).maybeSingle()
+  ]);
+  if(!integration?.pay_merchant_id||!secret?.pay_api_key)return json({state:order.state});
+  const response=await fetch("https://pay.co.mz/api/public/v1/charges?reference="+encodeURIComponent(order.reference),{headers:{
+   Authorization:"Bearer "+secret.pay_api_key,"X-Merchant-Id":integration.pay_merchant_id,"X-Wallet-Id":integration.pay_wallet_id
+  }});
+  if(!response.ok)return json({state:order.state});
+  const result=await response.json().catch(()=>({}));
+  const providerState=String(result.status||order.state).toLowerCase();
+  const normalized=["paid","successful","succeeded","completed"].includes(providerState)?"successful":
+   ["failed","cancelled","expired","reversed"].includes(providerState)?"failed":providerState;
+  if(normalized!==order.state)await sb.from("orders").update({state:normalized,paid_at:normalized==="successful"?new Date().toISOString():null}).eq("id",order.id);
+  return json({state:normalized});
+ }catch(error){console.error("pay-get-charge",error);return json({error:"Erro ao consultar pagamento."},500);}
 });
