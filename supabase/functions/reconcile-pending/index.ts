@@ -1,17 +1,34 @@
-// Supabase Edge Function. Deploy with --no-verify-jwt only for public webhook endpoints.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-const cors = { "Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods":"POST, GET, OPTIONS" };
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,x-client-info,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
-const supabase=()=>createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-
+const admin=()=>createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
 Deno.serve(async req=>{
+ if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
  if(req.method!=="POST")return json({error:"method_not_allowed"},405);
  if(req.headers.get("x-cron-secret")!==Deno.env.get("CRON_SECRET"))return json({error:"unauthorized"},401);
- const sb=supabase();const {data:orders}=await sb.from("orders").select("id,merchant_id,reference,state").in("state",["created","pending","processing"]).not("reference","is",null).limit(100);
+ const sb=admin();
+ const {data:orders,error}=await sb.from("orders").select("id,merchant_id,reference,state").in("state",["created","pending","processing"]).not("reference","is",null).limit(100);
+ if(error)return json({error:"orders_lookup_failed"},500);
  let checked=0;
  for(const order of orders||[]){
-  const {data:i}=await sb.from("merchant_integrations").select("pay_api_key,pay_merchant_id").eq("merchant_id",order.merchant_id).single();if(!i?.pay_api_key)continue;
-  try{const r=await fetch("https://pay.co.mz/api/public/v1/charges?reference="+encodeURIComponent(order.reference),{headers:{"Authorization":"Bearer "+i.pay_api_key,"X-Merchant-Id":i.pay_merchant_id}});if(r.ok){const d=await r.json();if(["successful","failed","cancelled","expired","reversed"].includes(d.status))await sb.from("orders").update({state:d.status,paid_at:d.status==="successful"?new Date().toISOString():null}).eq("id",order.id);checked++;}}catch(_){/* retry on next cron tick */}
+  const [{data:integration},{data:secret}]=await Promise.all([
+   sb.from("merchant_integrations").select("pay_merchant_id,pay_wallet_id").eq("merchant_id",order.merchant_id).maybeSingle(),
+   sb.from("merchant_secrets").select("pay_api_key").eq("user_id",order.merchant_id).maybeSingle()
+  ]);
+  if(!integration?.pay_merchant_id||!secret?.pay_api_key)continue;
+  try{
+   const response=await fetch("https://pay.co.mz/api/public/v1/charges?reference="+encodeURIComponent(order.reference),{headers:{
+    Authorization:"Bearer "+secret.pay_api_key,"X-Merchant-Id":integration.pay_merchant_id,"X-Wallet-Id":integration.pay_wallet_id
+   }});
+   if(response.ok){
+    const data=await response.json();
+    const status=String(data.status||"").toLowerCase();
+    const normalized=["paid","successful","succeeded","completed"].includes(status)?"successful":
+      ["failed","cancelled","expired","reversed"].includes(status)?"failed":status;
+    if(["successful","failed"].includes(normalized))await sb.from("orders").update({state:normalized,paid_at:normalized==="successful"?new Date().toISOString():null}).eq("id",order.id);
+    checked++;
+   }
+  }catch{/* retry on next cron tick */}
  }
  return json({checked});
 });
