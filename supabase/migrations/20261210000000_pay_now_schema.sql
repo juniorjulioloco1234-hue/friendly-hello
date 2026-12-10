@@ -126,7 +126,7 @@ alter table public.notification_settings enable row level security;
 alter table public.notification_logs enable row level security;
 -- Merchant-owned records are scoped to the authenticated user.
 do $$ declare t text; begin
- foreach t in array array['profiles','products','order_bumps','customers','orders','payouts','notification_settings','notification_logs'] loop
+ foreach t in array array['products','order_bumps','customers','orders','payouts','notification_settings','notification_logs'] loop
   execute format('drop policy if exists merchant_isolation on public.%I',t);
   execute format('create policy merchant_isolation on public.%I for all using (merchant_id = auth.uid()) with check (merchant_id = auth.uid())',t);
  end loop;
@@ -145,3 +145,40 @@ drop policy if exists public_active_bump_read on public.order_bumps;
 create policy public_active_bump_read on public.order_bumps for select using (
  exists(select 1 from public.products p where p.id=product_id and p.is_active=true)
 );
+
+-- Profiles are keyed by auth.users.id (not merchant_id).
+drop policy if exists merchant_isolation on public.profiles;
+drop policy if exists profiles_select_own on public.profiles;
+drop policy if exists profiles_insert_own on public.profiles;
+drop policy if exists profiles_update_own on public.profiles;
+create policy profiles_select_own on public.profiles for select to authenticated using (id = auth.uid());
+create policy profiles_insert_own on public.profiles for insert to authenticated with check (id = auth.uid());
+create policy profiles_update_own on public.profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+
+-- Create the merchant profile automatically when a Supabase Auth user registers.
+create or replace function public.handle_new_paynow_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.profiles (id, store_name, email, phone)
+  values (
+    new.id,
+    coalesce(nullif(trim(new.raw_user_meta_data ->> 'store_name'), ''), 'Minha Loja'),
+    new.email,
+    nullif(trim(new.raw_user_meta_data ->> 'phone'), '')
+  )
+  on conflict (id) do update set
+    email = excluded.email,
+    store_name = excluded.store_name,
+    phone = excluded.phone;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created_paynow on auth.users;
+create trigger on_auth_user_created_paynow
+after insert on auth.users
+for each row execute procedure public.handle_new_paynow_user();
