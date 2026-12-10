@@ -50,10 +50,12 @@ Deno.serve(async req => {
     const orderId=crypto.randomUUID();
     const fee=0;
     const net=amount;
+    const origin=req.headers.get("origin")||Deno.env.get("APP_BASE_URL")||"";
+    const eventSourceUrl=origin?new URL("/pay/"+slug,origin).toString():null;
     const {error:orderError}=await admin.from("orders").insert({
       id:orderId,user_id:ownerId,merchant_id:ownerId,product_id:product.id,customer_id:customer.id,
       idempotency_key:orderId,method,currency:rule.currency,amount,fee,net,state:"pending",
-      bumps:validBumps||[],customer_name:name,customer_email:email,customer_contact:phone||null
+      event_source_url:eventSourceUrl,bumps:validBumps||[],customer_name:name,customer_email:email,customer_contact:phone||null
     });
     if(orderError) throw orderError;
 
