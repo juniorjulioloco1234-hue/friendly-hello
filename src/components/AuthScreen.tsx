@@ -20,7 +20,7 @@ export function AuthScreen({ mode }: { mode: Mode }) {
   setBusy(true);
   try {
    if(mode==="login"){const {error}=await supabase.auth.signInWithPassword({email,password});if(error)throw error;await navigate({to:"/"})}
-   if(mode==="register"){const {error}=await supabase.auth.signUp({email,password,options:{data:{store_name:store.trim(),phone:phone.trim()},emailRedirectTo:window.location.origin+"/login"}});if(error)throw error;if(data.session){await navigate({to:"/"})}else{setNotice(t.success)}}
+   if(mode==="register"){const {data,error}=await supabase.auth.signUp({email,password,options:{data:{store_name:store.trim(),phone:phone.trim()},emailRedirectTo:window.location.origin+"/login"}});if(error)throw error;if(data.session){await navigate({to:"/"})}else{setNotice(t.success)}}
    if(mode==="recover"){const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin+"/recuperar-password"});if(error)throw error;setNotice(t.sent)}
    if(mode==="update"){const {error}=await supabase.auth.updateUser({password});if(error)throw error;setNotice(lang==="EN"?"Password updated successfully.":lang==="ES"?"Contraseña actualizada correctamente.":"Password actualizada com sucesso.");setTimeout(()=>navigate({to:"/login"}),900)}
   } catch(err){setError(authErrorMessage(err instanceof Error?err.message:"",lang))}
