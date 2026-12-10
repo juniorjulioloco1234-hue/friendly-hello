@@ -41,3 +41,14 @@
 #lovable-badge {
   display: none !important;
 }
+
+/* Meta Pixel & Tracking panel */
+.pn-modal-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:18px}
+.pn-pixel-log{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid #29342b}
+.pn-pixel-log>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.pn-pixel-log b{font-size:10px;color:#e4ebe4}
+.pn-pixel-log small{font-size:9px;color:#7e897f;overflow-wrap:anywhere}
+.pn-pixel-log .pn-pixel-error{color:#ff958c}
+.pn-pixel-status{flex-shrink:0;padding:5px 8px;border-radius:20px;background:#302b1b;color:#d8c78b;font-size:9px;font-weight:800}
+.pn-pixel-status.ok{background:#17301a;color:#82f777}
+.pn-pixel-status.error{background:#351c1a;color:#ff9489}
