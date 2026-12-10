@@ -1,13 +1,26 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect,useMemo,useState } from "react";
 import { ShieldCheck, Zap, LoaderCircle, CheckCircle2, AlertCircle } from "lucide-react";
-export const Route=createFileRoute("/pay/$slug")({component:PublicCheckout});
+export const Route=createFileRoute("/pay/$slug")({
+  head: () => ({
+    meta: [
+      { title: "Checkout seguro | Pay Now" },
+      { name: "description", content: "Finalize a sua compra com segurança através do checkout Pay Now." },
+      { property: "og:title", content: "Checkout seguro | Pay Now" },
+      { property: "og:description", content: "Finalize a sua compra com segurança através do checkout Pay Now." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: PublicCheckout,
+});
 type Product={id:string;merchant_id:string;name:string;description:string|null;price:number;currency:string;image_url:string|null;banner_url:string|null;checkout_language:string;mzn_provider:string|null;countdown_minutes:number|null;delivery_url:string|null;redirect_url:string|null};
 type Bump={id:string;name:string;price:number};
-const methodNames:Record<string,string>={mpesa:"M-Pesa",emola:"e-Mola",mkesh:"mKesh",card:"Cartão Visa / Mastercard",payfast:"PayFast"};\nconst labels={pt:{secure:"Pagamento seguro por Pay Now",name:"Nome completo",email:"Email",phone:"Telefone",method:"Método de pagamento",pay:"Pagar agora",confirm:"Confirme no seu telemóvel",loading:"A iniciar pagamento...",error:"Não foi possível iniciar o pagamento.",total:"Total",bumps:"Adicione também",emailRequired:"Introduza um email válido."},en:{secure:"Secure payment by Pay Now",name:"Full name",email:"Email",phone:"Phone",method:"Payment method",pay:"Pay now",confirm:"Confirm on your phone",loading:"Starting payment...",error:"Could not start payment.",total:"Total",bumps:"Add these too",emailRequired:"Enter a valid email."},es:{secure:"Pago seguro por Pay Now",name:"Nombre completo",email:"Correo electrónico",phone:"Teléfono",method:"Método de pago",pay:"Pagar ahora",confirm:"Confirma en tu teléfono",loading:"Iniciando pago...",error:"No se pudo iniciar el pago.",total:"Total",bumps:"Añade también",emailRequired:"Introduce un correo válido."}};
+const methodNames:Record<string,string>={mpesa:"M-Pesa",emola:"e-Mola",mkesh:"mKesh",card:"Cartão Visa / Mastercard",payfast:"PayFast"};
+const labels={pt:{secure:"Pagamento seguro por Pay Now",name:"Nome completo",email:"Email",phone:"Telefone",method:"Método de pagamento",pay:"Pagar agora",confirm:"Confirme no seu telemóvel",loading:"A iniciar pagamento...",error:"Não foi possível iniciar o pagamento.",total:"Total",bumps:"Adicione também",emailRequired:"Introduza um email válido."},en:{secure:"Secure payment by Pay Now",name:"Full name",email:"Email",phone:"Phone",method:"Payment method",pay:"Pay now",confirm:"Confirm on your phone",loading:"Starting payment...",error:"Could not start payment.",total:"Total",bumps:"Add these too",emailRequired:"Enter a valid email."},es:{secure:"Pago seguro por Pay Now",name:"Nombre completo",email:"Correo electrónico",phone:"Teléfono",method:"Método de pago",pay:"Pagar ahora",confirm:"Confirma en tu teléfono",loading:"Iniciando pago...",error:"No se pudo iniciar el pago.",total:"Total",bumps:"Añade también",emailRequired:"Introduce un correo válido."}};
 function PublicCheckout(){
 const {slug}=Route.useParams();const [product,setProduct]=useState<Product|null>(null),[bumps,setBumps]=useState<Bump[]>([]),[selected,setSelected]=useState<string[]>([]),[name,setName]=useState(""),[email,setEmail]=useState(""),[phone,setPhone]=useState(""),[method,setMethod]=useState("mpesa"),[busy,setBusy]=useState(false),[error,setError]=useState(""),[pending,setPending]=useState(false),[done,setDone]=useState(false),[remaining,setRemaining]=useState(0);
-const base=import.meta.env.VITE_SUPABASE_URL as string|undefined,anon=import.meta.env.VITE_SUPABASE_ANON_KEY as string|undefined;
+const base=import.meta.env["VITE_SUPABASE_URL"] as string|undefined,anon=import.meta.env["VITE_SUPABASE_ANON_KEY"] as string|undefined;
 const t=labels[product?.checkout_language==="en"?"en":product?.checkout_language==="es"?"es":"pt"];
 useEffect(()=>{if(!base||!anon)return;let live=true;const headers={apikey:anon,Authorization:"Bearer "+anon};fetch(base+"/rest/v1/products?slug=eq."+encodeURIComponent(slug)+"&is_active=eq.true&select=id,merchant_id,name,description,price,currency,image_url,banner_url,checkout_language,mzn_provider,countdown_minutes,redirect_url,delivery_url",{headers}).then(r=>r.json()).then(async rows=>{if(!live||!rows?.[0])return;setProduct(rows[0]);const br=await fetch(base+"/rest/v1/order_bumps?product_id=eq."+rows[0].id+"&select=id,name,price",{headers});const bs=await br.json();if(live)setBumps(Array.isArray(bs)?bs:[]);setRemaining(rows[0].countdown_minutes?rows[0].countdown_minutes*60:0)}).catch(()=>setError("Não foi possível carregar este produto."));return()=>{live=false}},[base,anon,slug]);
 useEffect(()=>{if(remaining<=0)return;const id=window.setInterval(()=>setRemaining(v=>Math.max(0,v-1)),1000);return()=>window.clearInterval(id)},[remaining>0]);
