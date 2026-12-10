@@ -27,7 +27,11 @@ Deno.serve(async req=>{
     const status=String(data.status||"").toLowerCase();
     const normalized=["paid","successful","succeeded","completed"].includes(status)?"successful":
       ["failed","cancelled","expired","reversed"].includes(status)?"failed":status;
-    if(["successful","failed"].includes(normalized)){\n     const {data:updated,error:updateError}=await sb.from("orders").update({state:normalized,paid_at:normalized==="successful"?new Date().toISOString():null}).eq("id",order.id).in("state",["created","pending","processing"]).select("*").maybeSingle();\n     if(updateError)throw updateError;\n     if(updated&&normalized==="successful")EdgeRuntime.waitUntil(sendMetaPurchase(sb,updated).catch(error=>console.error("meta-purchase-dispatch",error)));\n    }
+    if(["successful","failed"].includes(normalized)){
+     const {data:updated,error:updateError}=await sb.from("orders").update({state:normalized,paid_at:normalized==="successful"?new Date().toISOString():null}).eq("id",order.id).in("state",["created","pending","processing"]).select("*").maybeSingle();
+     if(updateError)throw updateError;
+     if(updated&&normalized==="successful")EdgeRuntime.waitUntil(sendMetaPurchase(sb,updated).catch(error=>console.error("meta-purchase-dispatch",error)));
+    }
     checked++;
    }
   }catch{/* retry on next cron tick */}
