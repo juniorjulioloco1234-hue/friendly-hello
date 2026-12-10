@@ -32,5 +32,11 @@ Deno.serve(async req=>{
    }
   }catch{/* retry on next cron tick */}
  }
+ // Retry failed Meta Purchase deliveries without touching the already-paid order.
+ const {data:failedPixelLogs}=await sb.from("pixel_event_log").select("order_id").eq("event_name","Purchase").eq("status","error").not("order_id","is",null).limit(100);
+ for(const log of failedPixelLogs||[]){
+  const {data:paidOrder}=await sb.from("orders").select("*").eq("id",log.order_id).in("state",["successful","paid","succeeded","completed"]).maybeSingle();
+  if(paidOrder)EdgeRuntime.waitUntil(sendMetaPurchase(sb,paidOrder).catch(error=>console.error("meta-purchase-retry",error)));
+ }
  return json({checked});
 });
