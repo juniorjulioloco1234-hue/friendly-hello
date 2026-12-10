@@ -65,7 +65,8 @@ function PublicCheckout(){
  const nameError=touched.name&&name.trim().split(/\s+/).filter(Boolean).length<2?t.invalidName:"";
  const emailError=touched.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)?t.invalidEmail:"";
  const digits=phone.replace(/\D/g,"");
- const phoneValid=method==="mpesa"?/^8[45]\\d{7}$/.test(digits):method==="emola"?/^8[67]\\d{7}$/.test(digits):method==="mkesh"?/^8[23]\\d{7}$/.test(digits):method==="card"?true:method==="payfast"?/^\\d{9}$/.test(digits):false;\n const phoneError=touched.phone&&method!=="card"&&!phoneValid?t.invalidPhone:"";
+ const phoneValid=method==="mpesa"?/^8[45]\d{7}$/.test(digits):method==="emola"?/^8[67]\d{7}$/.test(digits):method==="mkesh"?/^8[23]\d{7}$/.test(digits):method==="card"?true:method==="payfast"?/^\d{9}$/.test(digits):false;
+ const phoneError=touched.phone&&method!=="card"&&!phoneValid?t.invalidPhone:"";
  const formValid=name.trim().split(/\s+/).filter(Boolean).length>=2&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&(method==="card"||phoneValid)&&!(method==="card"&&total<50);
  const methodLabel=method==="mpesa"?t.phoneMpesa:method==="emola"?t.phoneEmola:method==="mkesh"?t.phoneMkesh:"";
  const submit=async()=>{
