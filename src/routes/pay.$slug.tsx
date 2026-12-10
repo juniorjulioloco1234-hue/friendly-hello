@@ -61,7 +61,19 @@ function PublicCheckout(){
      const data=await response.json();
      if(!response.ok)throw new Error(data.error||t.error);
      if(data.checkout_url){window.location.assign(data.checkout_url);return;}
+     if(data.state==="successful"){setDone(true);return;}
+     if(!data.reference)throw new Error("A PAY não devolveu a referência do pagamento.");
      setPending(true);
+     let tries=0;
+     const poll=window.setInterval(async()=>{
+       tries++;
+       try{
+         const r=await fetch(base+"/functions/v1/pay-get-charge?reference="+encodeURIComponent(data.reference),{headers:{apikey:anon!,Authorization:"Bearer "+anon!}});
+         const status=await r.json();
+         if(["successful","paid","succeeded","completed"].includes(String(status.state).toLowerCase())){window.clearInterval(poll);setDone(true);setPending(false);}
+         else if(["failed","cancelled","expired","reversed"].includes(String(status.state).toLowerCase())||tries>=40){window.clearInterval(poll);setPending(false);setError("Pagamento não confirmado. Verifique o estado antes de tentar novamente.");}
+       }catch{if(tries>=40){window.clearInterval(poll);setPending(false);setError(t.error);}}
+     },4000);
    }catch(e){setError(e instanceof Error?e.message:t.error);}finally{setBusy(false);}
  };
  if(!base||!anon)return <div className="checkout-page"><div className="checkout-box"><b>Pay<span>Now</span></b><h2>Checkout indisponível</h2><p>O projecto precisa das variáveis VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY.</p></div></div>;
