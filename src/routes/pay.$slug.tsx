@@ -13,7 +13,19 @@ export const Route=createFileRoute("/pay/$slug")({
  component:PublicCheckout
 });
 type Bump={id:string;name:string;price:number;description?:string|null;image_url?:string|null};
-type Product={id:string;merchant_id:string;user_id?:string;name:string;description:string|null;price:number;currency:string;image_url:string|null;banner_url:string|null;checkout_language:string;store_name?:string;merchant_name?:string;countdown_minutes:number|null;delivery_url:string|null;redirect_url:string|null;payment_methods?:string[];allowed_methods?:string[];allow_mkesh?:boolean;allow_card?:boolean;mzn_provider?:string|null;order_bumps?:Bump[]};
+type Product={id:string;merchant_id:string;pixel_id?:string|null;user_id?:string;name:string;description:string|null;price:number;currency:string;image_url:string|null;banner_url:string|null;checkout_language:string;store_name?:string;merchant_name?:string;countdown_minutes:number|null;delivery_url:string|null;redirect_url:string|null;payment_methods?:string[];allowed_methods?:string[];allow_mkesh?:boolean;allow_card?:boolean;mzn_provider?:string|null;order_bumps?:Bump[]};
+const metaEventKeys=new Set<string>();
+function getMetaFbq(pixelId:string){
+ const w=window as any;
+ if(!w.fbq){
+  const n:any=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+  if(!w._fbq)w._fbq=n;n.push=n;n.loaded=true;n.version="2.0";n.queue=[];w.fbq=n;
+  const script=document.createElement("script");script.async=true;script.src="https://connect.facebook.net/en_US/fbevents.js";document.head.appendChild(script);
+ }
+ w.__payNowPixels=w.__payNowPixels||{};
+ if(!w.__payNowPixels[pixelId]){w.fbq("init",pixelId);w.__payNowPixels[pixelId]=true;}
+ return w.fbq;
+}
 const copy={
  pt:{secure:"Pagamento seguro por Pay Now",contact:"Informações de contacto",name:"Nome completo",email:"Email",phone:"Telefone",phoneMpesa:"Ex.: 841234567 (84 ou 85)",phoneEmola:"Ex.: 861234567 (86 ou 87)",phoneMkesh:"Ex.: 821234567 (82 ou 83)",method:"Pagamento",mpesa:"M-Pesa",emola:"e-Mola",mkesh:"mKesh",card:"Cartão",bumps:"Oferta especial",one:"Oferta única",summary:"Resumo da encomenda",subtotal:"Subtotal",total:"Total",pay:"FINALIZAR COMPRA",loading:"A processar...",confirm:"Confirme no seu telemóvel",check:"Verifique o seu telemóvel e aprove a solicitação de pagamento.",expired:"Oferta terminada",timer:"Corre, o tempo está a acabar!",notFound:"Produto não encontrado ou inactivo",invalidName:"Introduza o seu nome completo.",invalidEmail:"Introduza um email válido.",invalidPhone:"Introduza um número válido para o método seleccionado.",minCard:"O valor mínimo para cartão é 50 MZN.",error:"Não foi possível iniciar o pagamento.",terms:"Termos",refund:"Reembolso",privacy:"Privacidade",footer:"Pagamento seguro por Pay Now",secureTitle:"Pagamento seguro",success:"Pagamento confirmado!",thanks:"Obrigado pela sua compra."},
  en:{secure:"Secure payment by Pay Now",contact:"Contact information",name:"Full name",email:"Email",phone:"Phone",phoneMpesa:"e.g. 841234567 (84 or 85)",phoneEmola:"e.g. 861234567 (86 or 87)",phoneMkesh:"e.g. 821234567 (82 or 83)",method:"Payment method",mpesa:"M-Pesa",emola:"e-Mola",mkesh:"mKesh",card:"Card",bumps:"Special offer",one:"One-time offer",summary:"Order summary",subtotal:"Subtotal",total:"Total",pay:"COMPLETE PURCHASE",loading:"Processing...",confirm:"Confirm on your phone",check:"Check your phone and approve the payment request.",expired:"Offer ended",timer:"Hurry, time is running out!",notFound:"Product not found or inactive",invalidName:"Enter your full name.",invalidEmail:"Enter a valid email address.",invalidPhone:"Enter a valid number for the selected method.",minCard:"The minimum card amount is 50 MZN.",error:"Could not start the payment.",terms:"Terms",refund:"Refunds",privacy:"Privacy",footer:"Secure payment by Pay Now",secureTitle:"Secure payment",success:"Payment confirmed!",thanks:"Thank you for your purchase."},
@@ -25,6 +37,7 @@ function PublicCheckout(){
  const [name,setName]=useState(""),[email,setEmail]=useState(""),[phone,setPhone]=useState(""),[method,setMethod]=useState("mpesa");
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[loading,setLoading]=useState(true),[pending,setPending]=useState(false),[done,setDone]=useState(false),[remaining,setRemaining]=useState<number|null>(null);
  const [touched,setTouched]=useState({name:false,email:false,phone:false});
+ const [pixelConfig,setPixelConfig]=useState<any>(null),[paidOrderId,setPaidOrderId]=useState("");
  const base=import.meta.env.VITE_SUPABASE_URL as string|undefined;
  const anon=import.meta.env.VITE_SUPABASE_ANON_KEY as string|undefined;
  const language=product?.checkout_language==="en"?"en":product?.checkout_language==="es"?"es":"pt";
@@ -42,6 +55,9 @@ function PublicCheckout(){
     const rawBumps=row?.order_bumps??row?.bumps??p?.order_bumps??[];
     if(live){
      setProduct(p);
+     const {data:pixelData}=await supabase.rpc("get_checkout_pixel",{p_slug:slug});
+     const pixelRow=Array.isArray(pixelData)?pixelData[0]:pixelData;
+     if(live)setPixelConfig(pixelRow||null);
      setBumps(Array.isArray(rawBumps)?rawBumps.map((b:any)=>({id:b.id,name:b.name,price:Number(b.price),description:b.description??null,image_url:b.image_url??null})):[]);
      const available=Array.isArray(p.payment_methods)?p.payment_methods:Array.isArray(p.allowed_methods)?p.allowed_methods:[];
      const defaults=["mpesa","emola",...(p.allow_mkesh||available.includes("mkesh")?["mkesh"]:[]),...(p.allow_card||available.includes("card")?["card"]:[])];
@@ -60,6 +76,10 @@ function PublicCheckout(){
   return()=>{live=false};
  },[slug]);
  useEffect(()=>{if(remaining===null||remaining<=0)return;const id=window.setInterval(()=>setRemaining(v=>v===null?null:Math.max(0,v-1)),1000);return()=>window.clearInterval(id)},[remaining!==null&&remaining>0]);
+ const activePixelId=String(product?.pixel_id||pixelConfig?.product_pixel_id||pixelConfig?.merchant_pixel_id||"").trim();
+ const enabledPixelEvents=pixelConfig?.enabled_events||{PageView:true,InitiateCheckout:true,Purchase:true};
+ useEffect(()=>{if(!activePixelId||!product)return;try{const key="PageView:"+slug+":"+activePixelId;if(enabledPixelEvents.PageView!==false&&!metaEventKeys.has(key)){getMetaFbq(activePixelId)("track","PageView");metaEventKeys.add(key);}}catch(error){console.warn("Meta Pixel PageView indisponível",error);}},[activePixelId,product,slug,pixelConfig]);
+ useEffect(()=>{if(!done||!paidOrderId||!product||!activePixelId||enabledPixelEvents.Purchase===false)return;try{const key="Purchase:"+paidOrderId;if(metaEventKeys.has(key))return;getMetaFbq(activePixelId)("track","Purchase",{value:Number(total),currency:String(product.currency||"MZN").toUpperCase(),content_name:product.name,content_ids:[product.id],content_type:"product"},{eventID:paidOrderId});metaEventKeys.add(key);}catch(error){console.warn("Meta Pixel Purchase indisponível",error);}},[done,paidOrderId,product,activePixelId,total,pixelConfig]);
  const total=useMemo(()=>Number(product?.price||0)+bumps.filter(b=>selected.includes(b.id)).reduce((sum,b)=>sum+Number(b.price),0),[product,bumps,selected]);
  const methods=useMemo(()=>{if(!product)return [];if(product.currency==="ZAR")return ["payfast"];if(product.currency!=="MZN")return [];const listed=Array.isArray(product.payment_methods)?product.payment_methods:Array.isArray(product.allowed_methods)?product.allowed_methods:null;return ["mpesa","emola",...(product.allow_mkesh||listed?.includes("mkesh")?["mkesh"]:[]),...(product.allow_card||listed?.includes("card")?["card"]:[])];},[product]);
  const nameError=touched.name&&name.trim().split(/\s+/).filter(Boolean).length<2?t.invalidName:"";
@@ -75,10 +95,12 @@ function PublicCheckout(){
   if(!product||!base||!anon)return;
   setBusy(true);
   try{
+   if(activePixelId&&enabledPixelEvents.InitiateCheckout!==false){try{const key="InitiateCheckout:"+slug+":"+activePixelId;if(!metaEventKeys.has(key)){getMetaFbq(activePixelId)("track","InitiateCheckout",{value:Number(total),currency:String(product.currency||"MZN").toUpperCase(),content_name:product.name,content_ids:[product.id],content_type:"product"});metaEventKeys.add(key);}}catch(pixelError){console.warn("Meta Pixel InitiateCheckout indisponível",pixelError);}}
    const fullPhone=method==="card"?"":method==="payfast"?"27"+digits:"258"+digits;
    const response=await fetch(base+"/functions/v1/pay-create-charge",{method:"POST",headers:{apikey:anon,Authorization:"Bearer "+anon,"Content-Type":"application/json"},body:JSON.stringify({slug,nome:name,email,telefone:fullPhone,metodo:method,bumps_escolhidos:selected})});
    const data=await response.json();
    if(!response.ok)throw new Error(data.error||t.error);
+   if(data.order_id)setPaidOrderId(String(data.order_id));
    if(data.checkout_url){window.location.assign(data.checkout_url);return;}
    if(data.state==="successful"){setDone(true);return;}
    if(!data.reference)throw new Error("PAY reference missing");
