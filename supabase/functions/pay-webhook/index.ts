@@ -36,7 +36,9 @@ Deno.serve(async req=>{
    if(order&&state==="successful"){
     const {data:customer}=await sb.from("customers").upsert({merchant_id:order.merchant_id,name:order.customer_name,email:order.customer_email,phone:order.customer_contact,total_spent:order.amount,purchases:1},{onConflict:"merchant_id,email"}).select("id").single();
     if(customer)await sb.from("orders").update({customer_id:customer.id}).eq("id",order.id);
-    // Meta CAPI is best-effort and runs outside the payment/webhook response path.\n    EdgeRuntime.waitUntil(sendMetaPurchase(sb,order).catch(error=>console.error("meta-purchase-dispatch",error)));\n    // Delivery and Pushcut remain unchanged and independent.
+    // Meta CAPI is best-effort and runs outside the payment/webhook response path.
+    EdgeRuntime.waitUntil(sendMetaPurchase(sb,order).catch(error=>console.error("meta-purchase-dispatch",error)));
+    // Delivery and Pushcut remain unchanged and independent.
    }
   }else if(event==="payout.paid"){
    await sb.from("payouts").update({state:"paid",updated_at:new Date().toISOString()}).eq("pay_reference",reference);
