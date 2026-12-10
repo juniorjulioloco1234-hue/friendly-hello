@@ -24,7 +24,6 @@ Deno.serve(async req=>{
   const reference=payload.data?.reference;\n  const {data:linkedOrder}=reference?await sb.from("orders").select("user_id,merchant_id").eq("reference",reference).maybeSingle():{data:null};\n  const {error:dedupe}=await sb.from("webhook_events").insert({user_id:linkedOrder?.user_id||linkedOrder?.merchant_id||null,event_id:eventId,event,payload});
   if(dedupe?.code==="23505")return json({received:true,duplicate:true});
   if(dedupe)return json({error:"event_store_failed"},500);
-  const reference=payload.data?.reference;
   if(event==="payment.succeeded"||event==="payment.failed"){
    const state=event==="payment.succeeded"?"successful":"failed";
    const {data:order}=await sb.from("orders").update({state,paid_at:state==="successful"?new Date().toISOString():null}).eq("reference",reference).select("*").single();
