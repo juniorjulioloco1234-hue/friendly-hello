@@ -19,7 +19,7 @@ Deno.serve(async req=>{
   const sb=supabase(); const token=auth.replace(/^Bearer\s+/i,"");
   const {data:{user},error:ue}=await sb.auth.getUser(token); if(ue||!user) return json({error:"unauthorized"},401);
   const body=await req.json(); const {product_id,method,customer_name,customer_email,customer_contact,bumps=[]}=body;
-  if(!product_id||!customer_name||!/^\S+@\S+\.\S+$/.test(customer_email||"")) return json({error:"Preencha os dados obrigatórios."},400);
+  if(!product_slug||!customer_name||!/^\S+@\S+\.\S+$/.test(customer_email||"")) return json({error:"Preencha os dados obrigatórios."},400);
   const {data:product}=await sb.from("products").select("*").eq("slug",product_slug).eq("is_active",true).single();
   if(!product) return json({error:"Produto indisponível."},404);
   const rule=rules[method]; if(!rule||rule.currency!==product.currency) return json({error:"Método de pagamento inválido para esta moeda."},400);
