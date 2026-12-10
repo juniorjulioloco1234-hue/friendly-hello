@@ -26,7 +26,7 @@ Deno.serve(async req=>{
   try{
    const body:any={data:[{event_name:"TestEvent",event_time:Math.floor(Date.now()/1000),event_id:eventId,action_source:"website",event_source_url:sourceUrl,user_data:{},custom_data:{currency:"MZN",value:1,content_name:"Teste Pay Now"}}]};
    if(settings?.test_event_code)body.test_event_code=settings.test_event_code;
-   const response=await fetch("https://graph.facebook.com/v21.0/"+encodeURIComponent(pixelId)+"/events?access_token="+encodeURIComponent(accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(6000)});
+   const response=await fetch("https://graph.facebook.com/v27.0/"+encodeURIComponent(pixelId)+"/events?access_token="+encodeURIComponent(accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(6000)});
    const result=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error(String(result.error?.message||"Meta respondeu HTTP "+response.status).slice(0,500));
    await admin.from("pixel_event_log").update({status:"ok",error:null}).eq("id",log.id);
