@@ -48,8 +48,8 @@ Deno.serve(async req => {
     if(customerError) throw customerError;
 
     const orderId=crypto.randomUUID();
-    const fee=Number((amount*0.10).toFixed(2));
-    const net=Number((amount-fee).toFixed(2));
+    const fee=0;
+    const net=amount;
     const {error:orderError}=await admin.from("orders").insert({
       id:orderId,user_id:ownerId,merchant_id:ownerId,product_id:product.id,customer_id:customer.id,
       idempotency_key:orderId,method,currency:rule.currency,amount,fee,net,state:"pending",
