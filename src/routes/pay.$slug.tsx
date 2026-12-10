@@ -1,95 +1,129 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect,useMemo,useState } from "react";
-import { ShieldCheck,Zap,LoaderCircle,CheckCircle2,AlertCircle } from "lucide-react";
+import { ShieldCheck,LoaderCircle,CheckCircle2,AlertCircle,Wallet,ShoppingCart,Lock,Clock3,Smartphone,Mail,UserRound,ChevronRight } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 export const Route=createFileRoute("/pay/$slug")({
-  head:()=>({meta:[
-    {title:"Checkout seguro | Pay Now"},
-    {name:"description",content:"Finalize a sua compra com segurança através do checkout Pay Now."},
-    {property:"og:title",content:"Checkout seguro | Pay Now"},
-    {property:"og:description",content:"Finalize a sua compra com segurança através do checkout Pay Now."}
-  ]}),
-  component:PublicCheckout
+ head:()=>({meta:[
+  {title:"Checkout seguro | Pay Now"},
+  {name:"description",content:"Finalize a sua compra com segurança através do checkout Pay Now."},
+  {property:"og:title",content:"Checkout seguro | Pay Now"},
+  {property:"og:description",content:"Finalize a sua compra com segurança através do checkout Pay Now."}
+ ]}),
+ component:PublicCheckout
 });
-type Product={id:string;merchant_id:string;user_id?:string;name:string;description:string|null;price:number;currency:string;image_url:string|null;banner_url:string|null;checkout_language:string;mzn_provider:string|null;countdown_minutes:number|null;delivery_url:string|null;redirect_url:string|null};
-type Bump={id:string;name:string;price:number};
-const methodNames:Record<string,string>={mpesa:"M-Pesa",emola:"e-Mola",mkesh:"mKesh",card:"Cartão Visa / Mastercard",payfast:"PayFast"};
-const labels={
- pt:{secure:"Pagamento seguro por Pay Now",name:"Nome completo",email:"Email",phone:"Telefone",method:"Método de pagamento",pay:"Pagar agora",confirm:"Confirme no seu telemóvel",loading:"A iniciar pagamento...",error:"Não foi possível iniciar o pagamento.",total:"Total",bumps:"Adicione também",emailRequired:"Introduza um email válido."},
- en:{secure:"Secure payment by Pay Now",name:"Full name",email:"Email",phone:"Phone",method:"Payment method",pay:"Pay now",confirm:"Confirm on your phone",loading:"Starting payment...",error:"Could not start payment.",total:"Total",bumps:"Add these too",emailRequired:"Enter a valid email."},
- es:{secure:"Pago seguro por Pay Now",name:"Nombre completo",email:"Correo electrónico",phone:"Teléfono",method:"Método de pago",pay:"Pagar ahora",confirm:"Confirma en tu teléfono",loading:"Iniciando pago...",error:"No se pudo iniciar el pago.",total:"Total",bumps:"Añade también",emailRequired:"Introduce un correo válido."}
+type Bump={id:string;name:string;price:number;description?:string|null;image_url?:string|null};
+type Product={id:string;merchant_id:string;user_id?:string;name:string;description:string|null;price:number;currency:string;image_url:string|null;banner_url:string|null;checkout_language:string;store_name?:string;merchant_name?:string;countdown_minutes:number|null;delivery_url:string|null;redirect_url:string|null;payment_methods?:string[];allowed_methods?:string[];allow_mkesh?:boolean;allow_card?:boolean;mzn_provider?:string|null};
+const copy={
+ pt:{secure:"Pagamento seguro por Pay Now",contact:"Informações de contacto",name:"Nome completo",email:"Email",phone:"Telefone",phoneMpesa:"Ex.: 841234567 (84 ou 85)",phoneEmola:"Ex.: 861234567 (86 ou 87)",phoneMkesh:"Ex.: 821234567 (82 ou 83)",method:"Pagamento",mpesa:"M-Pesa",emola:"e-Mola",mkesh:"mKesh",card:"Cartão",bumps:"Oferta especial",one:"Oferta única",summary:"Resumo da encomenda",subtotal:"Subtotal",total:"Total",pay:"FINALIZAR COMPRA",loading:"A processar...",confirm:"Confirme no seu telemóvel",check:"Verifique o seu telemóvel e aprove a solicitação de pagamento.",expired:"Oferta terminada",timer:"Corre, o tempo está a acabar!",notFound:"Produto não encontrado ou inactivo",invalidName:"Introduza o seu nome completo.",invalidEmail:"Introduza um email válido.",invalidPhone:"Introduza um número válido para o método seleccionado.",minCard:"O valor mínimo para cartão é 50 MZN.",error:"Não foi possível iniciar o pagamento.",terms:"Termos",refund:"Reembolso",privacy:"Privacidade",footer:"Pagamento seguro por Pay Now",secureTitle:"Pagamento seguro",success:"Pagamento confirmado!",thanks:"Obrigado pela sua compra."},
+ en:{secure:"Secure payment by Pay Now",contact:"Contact information",name:"Full name",email:"Email",phone:"Phone",phoneMpesa:"e.g. 841234567 (84 or 85)",phoneEmola:"e.g. 861234567 (86 or 87)",phoneMkesh:"e.g. 821234567 (82 or 83)",method:"Payment method",mpesa:"M-Pesa",emola:"e-Mola",mkesh:"mKesh",card:"Card",bumps:"Special offer",one:"One-time offer",summary:"Order summary",subtotal:"Subtotal",total:"Total",pay:"COMPLETE PURCHASE",loading:"Processing...",confirm:"Confirm on your phone",check:"Check your phone and approve the payment request.",expired:"Offer ended",timer:"Hurry, time is running out!",notFound:"Product not found or inactive",invalidName:"Enter your full name.",invalidEmail:"Enter a valid email address.",invalidPhone:"Enter a valid number for the selected method.",minCard:"The minimum card amount is 50 MZN.",error:"Could not start the payment.",terms:"Terms",refund:"Refunds",privacy:"Privacy",footer:"Secure payment by Pay Now",secureTitle:"Secure payment",success:"Payment confirmed!",thanks:"Thank you for your purchase."},
+ es:{secure:"Pago seguro por Pay Now",contact:"Información de contacto",name:"Nombre completo",email:"Correo electrónico",phone:"Teléfono",phoneMpesa:"Ej.: 841234567 (84 o 85)",phoneEmola:"Ej.: 861234567 (86 o 87)",phoneMkesh:"Ej.: 821234567 (82 o 83)",method:"Método de pago",mpesa:"M-Pesa",emola:"e-Mola",mkesh:"mKesh",card:"Tarjeta",bumps:"Oferta especial",one:"Oferta única",summary:"Resumen del pedido",subtotal:"Subtotal",total:"Total",pay:"FINALIZAR COMPRA",loading:"Procesando...",confirm:"Confirma en tu teléfono",check:"Revisa tu teléfono y aprueba la solicitud de pago.",expired:"Oferta terminada",timer:"¡Corre, el tiempo se está acabando!",notFound:"Producto no encontrado o inactivo",invalidName:"Introduce tu nombre completo.",invalidEmail:"Introduce un correo válido.",invalidPhone:"Introduce un número válido para el método seleccionado.",minCard:"El importe mínimo para tarjeta es 50 MZN.",error:"No se pudo iniciar el pago.",terms:"Términos",refund:"Reembolsos",privacy:"Privacidad",footer:"Pago seguro por Pay Now",secureTitle:"Pago seguro",success:"¡Pago confirmado!",thanks:"Gracias por tu compra."}
 };
 function PublicCheckout(){
  const {slug}=Route.useParams();
  const [product,setProduct]=useState<Product|null>(null),[bumps,setBumps]=useState<Bump[]>([]),[selected,setSelected]=useState<string[]>([]);
  const [name,setName]=useState(""),[email,setEmail]=useState(""),[phone,setPhone]=useState(""),[method,setMethod]=useState("mpesa");
- const [busy,setBusy]=useState(false),[error,setError]=useState(""),[pending,setPending]=useState(false),[done,setDone]=useState(false),[remaining,setRemaining]=useState(0);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(""),[loading,setLoading]=useState(true),[pending,setPending]=useState(false),[done,setDone]=useState(false),[remaining,setRemaining]=useState<number|null>(null);
+ const [touched,setTouched]=useState({name:false,email:false,phone:false});
  const base=import.meta.env.VITE_SUPABASE_URL as string|undefined;
  const anon=import.meta.env.VITE_SUPABASE_ANON_KEY as string|undefined;
- const t=labels[product?.checkout_language==="en"?"en":product?.checkout_language==="es"?"es":"pt"];
+ const language=product?.checkout_language==="en"?"en":product?.checkout_language==="es"?"es":"pt";
+ const t=copy[language];
  useEffect(()=>{
-   if(!supabase)return;let live=true;
-   (async()=>{
-     const {data,error:rpcError}=await supabase.rpc("get_checkout",{p_slug:slug});
-     if(!live)return;
-     if(rpcError||!data){setError("Este produto não está disponível.");return;}
-     const row=Array.isArray(data)?data[0]:data;
-     const p=(row?.product??row) as Product;
-     if(!p?.id){setError("Este produto não está disponível.");return;}
-     setProduct(p);
-     const embedded=row?.order_bumps??row?.bumps;
-     if(Array.isArray(embedded))setBumps(embedded);
-     else {
-       const {data:bs}=await supabase.from("order_bumps").select("id,name,price").eq("product_id",p.id);
-       if(live)setBumps((bs||[]) as Bump[]);
-     }
-     setRemaining(p.countdown_minutes?Number(p.countdown_minutes)*60:0);
-     if(p.currency==="ZAR")setMethod("payfast");
-   })().catch(()=>{if(live)setError("Não foi possível carregar este produto.");});
-   return()=>{live=false};
- },[slug]);
- useEffect(()=>{if(remaining<=0)return;const id=window.setInterval(()=>setRemaining(v=>Math.max(0,v-1)),1000);return()=>window.clearInterval(id)},[remaining>0]);
- const total=useMemo(()=>Number(product?.price||0)+bumps.filter(b=>selected.includes(b.id)).reduce((s,b)=>s+Number(b.price),0),[product,bumps,selected]);
- const methods=product?.currency==="ZAR"?["payfast"]:product?.currency==="MZN"?["mpesa","emola","mkesh","card"]:[];
- const submit=async()=>{
-   setError("");
-   if(!product||!name.trim()||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){setError(t.emailRequired);return;}
-   setBusy(true);
+  let live=true;
+  (async()=>{
    try{
-     const response=await fetch(base+"/functions/v1/pay-create-charge",{method:"POST",headers:{apikey:anon!,Authorization:"Bearer "+anon!,"Content-Type":"application/json"},body:JSON.stringify({slug,nome:name,email,telefone:phone,metodo:method,bumps_escolhidos:selected})});
-     const data=await response.json();
-     if(!response.ok)throw new Error(data.error||t.error);
-     if(data.checkout_url){window.location.assign(data.checkout_url);return;}
-     if(data.state==="successful"){setDone(true);return;}
-     if(!data.reference)throw new Error("A PAY não devolveu a referência do pagamento.");
-     setPending(true);
-     let tries=0;
-     const poll=window.setInterval(async()=>{
-       tries++;
-       try{
-         const r=await fetch(base+"/functions/v1/pay-get-charge?order_id="+encodeURIComponent(data.order_id),{headers:{apikey:anon!,Authorization:"Bearer "+anon!}});
-         const status=await r.json();
-         if(["successful","paid","succeeded","completed"].includes(String(status.state).toLowerCase())){window.clearInterval(poll);setDone(true);setPending(false);}
-         else if(["failed","cancelled","expired","reversed"].includes(String(status.state).toLowerCase())||tries>=40){window.clearInterval(poll);setPending(false);setError("Pagamento não confirmado. Verifique o estado antes de tentar novamente.");}
-       }catch{if(tries>=40){window.clearInterval(poll);setPending(false);setError(t.error);}}
-     },4000);
-   }catch(e){setError(e instanceof Error?e.message:t.error);}finally{setBusy(false);}
+    if(!supabase)throw new Error("Supabase indisponível");
+    const {data,error:rpcError}=await supabase.rpc("get_checkout",{p_slug:slug});
+    if(rpcError||!data){if(live)setProduct(null);return;}
+    const row=Array.isArray(data)?data[0]:data;
+    const p=(row?.product??row) as Product;
+    if(!p?.id){if(live)setProduct(null);return;}
+    const rawBumps=row?.order_bumps??row?.bumps??p?.order_bumps??[];
+    if(live){
+     setProduct(p);
+     setBumps(Array.isArray(rawBumps)?rawBumps.map((b:any)=>({id:b.id,name:b.name,price:Number(b.price),description:b.description??null,image_url:b.image_url??null})):[]);
+     const available=Array.isArray(p.payment_methods)?p.payment_methods:Array.isArray(p.allowed_methods)?p.allowed_methods:[];
+     const defaults=["mpesa","emola",...(p.allow_mkesh||available.includes("mkesh")?["mkesh"]:[]),...(p.allow_card||available.includes("card")?["card"]:[])];
+     setMethod(defaults[0]||"mpesa");
+     if(p.countdown_minutes){
+      const key="pay-countdown:"+slug;
+      let deadline=0;
+      try{deadline=Number(sessionStorage.getItem(key)||0)}catch{}
+      if(!deadline||!Number.isFinite(deadline)){deadline=Date.now()+Number(p.countdown_minutes)*60000;try{sessionStorage.setItem(key,String(deadline))}catch{}}
+      setRemaining(Math.max(0,Math.ceil((deadline-Date.now())/1000)));
+     }else setRemaining(null);
+    }
+   }catch{if(live)setProduct(null);}
+   finally{if(live)setLoading(false);}
+  })();
+  return()=>{live=false};
+ },[slug]);
+ useEffect(()=>{if(remaining===null||remaining<=0)return;const id=window.setInterval(()=>setRemaining(v=>v===null?null:Math.max(0,v-1)),1000);return()=>window.clearInterval(id)},[remaining!==null&&remaining>0]);
+ const total=useMemo(()=>Number(product?.price||0)+bumps.filter(b=>selected.includes(b.id)).reduce((sum,b)=>sum+Number(b.price),0),[product,bumps,selected]);
+ const methods=useMemo(()=>{if(!product||product.currency!=="MZN")return [];const listed=Array.isArray(product.payment_methods)?product.payment_methods:Array.isArray(product.allowed_methods)?product.allowed_methods:null;return ["mpesa","emola",...(product.allow_mkesh||listed?.includes("mkesh")?["mkesh"]:[]),...(product.allow_card||listed?.includes("card")?["card"]:[])];},[product]);
+ const nameError=touched.name&&name.trim().split(/\s+/).filter(Boolean).length<2?t.invalidName:"";
+ const emailError=touched.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)?t.invalidEmail:"";
+ const digits=phone.replace(/\D/g,"");
+ const phoneValid=method==="mpesa"?/^8[45]\d{7}$/.test(digits):method==="emola"?/^8[67]\d{7}$/.test(digits):method==="mkesh"?/^8[23]\d{7}$/.test(digits):method==="card"?true:/^27\d{9}$/.test(digits);
+ const phoneError=touched.phone&&method!=="card"&&!phoneValid?t.invalidPhone:"";
+ const formValid=name.trim().split(/\s+/).filter(Boolean).length>=2&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&(method==="card"||phoneValid)&&!(method==="card"&&total<50);
+ const methodLabel=method==="mpesa"?t.phoneMpesa:method==="emola"?t.phoneEmola:t.phoneMkesh;
+ const submit=async()=>{
+  setTouched({name:true,email:true,phone:true});setError("");
+  if(!formValid){setError(method==="card"&&total<50?t.minCard:!name.trim()||name.trim().split(/\s+/).length<2?t.invalidName:! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)?t.invalidEmail:t.invalidPhone);return;}
+  if(!product||!base||!anon)return;
+  setBusy(true);
+  try{
+   const fullPhone=method==="card"?"":"258"+digits;
+   const response=await fetch(base+"/functions/v1/pay-create-charge",{method:"POST",headers:{apikey:anon,Authorization:"Bearer "+anon,"Content-Type":"application/json"},body:JSON.stringify({slug,nome:name,email,telefone:fullPhone,metodo:method,bumps_escolhidos:selected})});
+   const data=await response.json();
+   if(!response.ok)throw new Error(data.error||t.error);
+   if(data.checkout_url){window.location.assign(data.checkout_url);return;}
+   if(data.state==="successful"){setDone(true);return;}
+   if(!data.reference)throw new Error("PAY reference missing");
+   setPending(true);let tries=0;
+   const poll=window.setInterval(async()=>{
+    tries++;
+    try{
+     const r=await fetch(base+"/functions/v1/pay-get-charge?order_id="+encodeURIComponent(data.order_id),{headers:{apikey:anon,Authorization:"Bearer "+anon}});
+     const status=await r.json();
+     if(["successful","paid","succeeded","completed"].includes(String(status.state).toLowerCase())){window.clearInterval(poll);setDone(true);setPending(false);}
+     else if(["failed","cancelled","expired","reversed"].includes(String(status.state).toLowerCase())||tries>=40){window.clearInterval(poll);setPending(false);setError(t.error);}
+    }catch{if(tries>=40){window.clearInterval(poll);setPending(false);setError(t.error);}}
+   },4000);
+  }catch(e){setError(e instanceof Error?e.message:t.error);}finally{setBusy(false);}
  };
- if(!base||!anon)return <div className="checkout-page"><div className="checkout-box"><b>Pay<span>Now</span></b><h2>Checkout indisponível</h2><p>O projecto precisa das variáveis VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY.</p></div></div>;
- if(!product)return <div className="checkout-page"><div className="checkout-box"><b>Pay<span>Now</span></b><p>{error||"A carregar produto..."}</p></div></div>;
- if(done)return <div className="checkout-page"><div className="checkout-box checkout-center"><CheckCircle2 size={48}/><h2>Pagamento confirmado!</h2><p>Obrigado pela sua compra.</p>{product.redirect_url&&<a href={product.redirect_url}>Continuar</a>}{!product.redirect_url&&product.delivery_url&&<a href={product.delivery_url}>Aceder ao produto</a>}</div></div>;
- return <div className="checkout-page"><div className="checkout-wrap">
-   {product.banner_url&&<img className="checkout-banner" src={product.banner_url} alt=""/>}
-   <div className="checkout-brand"><span><Zap size={17} fill="currentColor"/></span> Pay<span>Now</span></div>
-   {remaining>0&&<div className="checkout-timer">⏳ {Math.floor(remaining/60).toString().padStart(2,"0")}:{(remaining%60).toString().padStart(2,"0")}</div>}
-   <div className="checkout-product">{product.image_url&&<img src={product.image_url} alt={product.name}/>}<div><h1>{product.name}</h1>{product.description&&<p>{product.description}</p>}<strong>{money(Number(product.price),product.currency)}</strong></div></div>
-   {bumps.length>0&&<section className="checkout-section"><h3>{t.bumps}</h3>{bumps.map(b=><label className="checkout-bump" key={b.id}><input type="checkbox" checked={selected.includes(b.id)} onChange={e=>setSelected(v=>e.target.checked?[...v,b.id]:v.filter(x=>x!==b.id))}/><span>{b.name}</span><b>+ {money(Number(b.price),product.currency)}</b></label>)}</section>}
-   <section className="checkout-section"><h3>Dados para pagamento</h3><label>{t.name}<input value={name} onChange={e=>setName(e.target.value)} required placeholder="Nome e apelido"/></label><label>{t.email}<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="email@exemplo.com"/></label><label>{t.phone}<input value={phone} onChange={e=>setPhone(e.target.value)} placeholder={product.currency==="ZAR"?"27XXXXXXXXX":"258XXXXXXXXX"}/></label><label>{t.method}<select value={method} onChange={e=>setMethod(e.target.value)}>{methods.map(m=><option key={m} value={m}>{methodNames[m]}</option>)}</select></label></section>
-   <div className="checkout-total"><span>{t.total}</span><b>{money(total,product.currency)}</b></div>
-   {error&&<div className="checkout-error"><AlertCircle size={16}/>{error}</div>}
-   {pending?<div className="checkout-pending"><LoaderCircle className="spin"/><b>{t.confirm}</b><p>Verifique o seu telemóvel e aprove a solicitação de pagamento.</p></div>:<button className="checkout-pay" disabled={busy} onClick={submit}>{busy?<LoaderCircle className="spin"/>:null}{busy?t.loading:t.pay}</button>}
-   <div className="checkout-secure"><ShieldCheck size={14}/>{t.secure}</div>
- </div></div>;
+ const fmt=(value:number)=>new Intl.NumberFormat("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}).format(value)+" "+(product?.currency||"MZN");
+ if(loading)return <div className="checkout-shell"><div className="checkout-skeleton"><div className="sk sk-brand"/><div className="sk sk-title"/><div className="sk sk-line"/><div className="sk sk-card"/><div className="sk sk-card"/><div className="sk sk-button"/></div></div>;
+ if(!product)return <div className="checkout-shell"><div className="checkout-empty"><div className="checkout-brand-mark">PN</div><h1>{t.notFound}</h1></div></div>;
+ if(done)return <div className="checkout-shell"><div className="checkout-empty"><CheckCircle2 size={48}/><h1>{t.success}</h1><p>{t.thanks}</p>{product.redirect_url&&<a href={product.redirect_url}>Continuar <ChevronRight size={15}/></a>}{!product.redirect_url&&product.delivery_url&&<a href={product.delivery_url}>Aceder ao produto <ChevronRight size={15}/></a>}</div></div>;
+ return <main className="checkout-shell">
+  <div className="checkout-frame">
+   {remaining!==null&&<div className="checkout-countdown"><div className="countdown-label"><Clock3 size={15}/><span>{remaining>0?t.timer:t.expired}</span></div>{remaining>0&&<strong>{String(Math.floor(remaining/3600)).padStart(2,"0")}:{String(Math.floor((remaining%3600)/60)).padStart(2,"0")}:{String(remaining%60).padStart(2,"0")}</strong>}</div>}
+   <article className="checkout-card">
+    {product.banner_url&&<img className="checkout-cover" src={product.banner_url} alt=""/>}
+    <div className="checkout-inner">
+     <div className="checkout-brand"><span className="checkout-brand-mark">PN</span><span>PAY NOW</span><span className="checkout-brand-lock"><Lock size={13}/> {t.secureTitle}</span></div>
+     <div className="checkout-product-card"><div className="checkout-product-image">{product.image_url?<img src={product.image_url} alt={product.name}/>:<Wallet size={29}/>}</div><div className="checkout-product-info"><h1>{product.name}</h1><strong>{fmt(Number(product.price))}</strong><span>{product.store_name||product.merchant_name||"Pay Now"}</span></div></div>
+     <section className="checkout-block">
+      <h2>{t.contact}</h2>
+      <label className="checkout-field"><span><UserRound size={14}/>{t.name}</span><input value={name} onBlur={()=>setTouched(v=>({...v,name:true}))} onChange={e=>setName(e.target.value)} placeholder={t.name} autoComplete="name"/>{nameError&&<small className="field-error">{nameError}</small>}</label>
+      <label className="checkout-field"><span><Mail size={14}/>{t.email}</span><input type="email" value={email} onBlur={()=>setTouched(v=>({...v,email:true}))} onChange={e=>setEmail(e.target.value)} placeholder="email@example.com" autoComplete="email"/>{emailError&&<small className="field-error">{emailError}</small>}</label>
+      <label className="checkout-field"><span><Smartphone size={14}/>{t.phone}</span><div className="checkout-phone"><span>+258</span><input inputMode="numeric" value={phone} onBlur={()=>setTouched(v=>({...v,phone:true}))} onChange={e=>setPhone(e.target.value.replace(/\D/g,"").slice(0,9))} placeholder="84 123 4567" maxLength={9}/></div>{method!=="card"&&<small className="field-help">{methodLabel}</small>}{phoneError&&<small className="field-error">{phoneError}</small>}</label>
+     </section>
+     <section className="checkout-block">
+      <h2>{t.method}</h2>
+      <div className="checkout-methods">{methods.map(m=><button type="button" key={m} className={"checkout-method "+(method===m?"active":"")} onClick={()=>{setMethod(m);setTouched(v=>({...v,phone:false}));setError("");}}><span className={"method-symbol method-"+m}>{m==="mpesa"?"M":m==="emola"?"e":m==="mkesh"?"mK":"V"}</span><span>{m==="mpesa"?t.mpesa:m==="emola"?t.emola:m==="mkesh"?t.mkesh:t.card}</span><i>{method===m?"✓":""}</i></button>)}</div>
+     </section>
+     {bumps.length>0&&<section className="checkout-block checkout-bumps"><h2>{t.bumps}</h2>{bumps.map(b=>{const active=selected.includes(b.id);return <label key={b.id} className={"checkout-bump-card "+(active?"selected":"")}><input type="checkbox" checked={active} onChange={e=>setSelected(v=>e.target.checked?[...v,b.id]:v.filter(x=>x!==b.id))}/><span className="bump-check"/>{b.image_url&&<img src={b.image_url} alt=""/>}<span className="bump-copy"><b>{b.name}</b>{b.description&&<small>{b.description}</small>}</span><span className="bump-price">+{fmt(Number(b.price))}</span><em>{t.one}</em></label>})}</section>}
+     <section className="checkout-summary"><h2>{t.summary}</h2><div><span>{t.subtotal}</span><span>{fmt(Number(product.price))}</span></div>{bumps.filter(b=>selected.includes(b.id)).map(b=><div key={b.id}><span>{b.name}</span><span>{fmt(Number(b.price))}</span></div>)}<div className="summary-total"><b>{t.total}</b><strong key={total}>{fmt(total)}</strong></div></section>
+     {error&&<div className="checkout-error"><AlertCircle size={16}/>{error}</div>}
+     <div className="checkout-secure-strip"><Lock size={15}/><span>{t.secure}</span><ShieldCheck size={16}/></div>
+     {pending?<div className="checkout-pending"><LoaderCircle className="spin"/><b>{t.confirm}</b><p>{t.check}</p></div>:<button className="checkout-submit" disabled={busy||!formValid} onClick={submit}>{busy?<LoaderCircle className="spin"/>:<ShoppingCart size={18}/>}<span>{busy?t.loading:t.pay}</span></button>}
+     <footer className="checkout-footer"><span>{t.footer}</span><nav><a href="#terms">{t.terms}</a><a href="#refund">{t.refund}</a><a href="#privacy">{t.privacy}</a></nav></footer>
+    </div>
+   </article>
+  </div>
+ </main>;
 }
-function money(n:number,c:string){return new Intl.NumberFormat("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}).format(n)+" "+c}
