@@ -126,7 +126,7 @@ alter table public.notification_settings enable row level security;
 alter table public.notification_logs enable row level security;
 -- Merchant-owned records are scoped to the authenticated user.
 do $$ declare t text; begin
- foreach t in array array['profiles','merchant_integrations','products','order_bumps','customers','orders','payouts','notification_settings','notification_logs'] loop
+ foreach t in array array['profiles','products','order_bumps','customers','orders','payouts','notification_settings','notification_logs'] loop
   execute format('drop policy if exists merchant_isolation on public.%I',t);
   execute format('create policy merchant_isolation on public.%I for all using (merchant_id = auth.uid()) with check (merchant_id = auth.uid())',t);
  end loop;
