@@ -18,7 +18,7 @@ Deno.serve(async req=>{
     return json({pay_api_key_configured:!!data?.pay_api_key,pay_webhook_secret_configured:!!data?.pay_webhook_secret,pushcut_url_configured:!!data?.pushcut_url});
   }
   const body=await req.json();
-  const row:Record<string,unknown>={user_id:user.id,updated_at:new Date().toISOString()};
+  const row:Record<string,unknown>={user_id:user.id};
   for(const key of ["pay_api_key","pay_webhook_secret","pushcut_url"]){
     if(Object.prototype.hasOwnProperty.call(body,key)){
       const value=body[key];
@@ -26,7 +26,7 @@ Deno.serve(async req=>{
       if(value.trim())row[key]=value.trim();
     }
   }
-  if(Object.keys(row).length===2)return json({error:"Não foram enviados segredos para guardar."},400);
+  if(Object.keys(row).length===1)return json({error:"Não foram enviados segredos para guardar."},400);
   const {error:saveError}=await admin.from("merchant_secrets").upsert(row,{onConflict:"user_id"});
   if(saveError)throw saveError;
   return json({saved:true});
