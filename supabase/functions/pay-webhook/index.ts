@@ -16,9 +16,11 @@ Deno.serve(async req=>{
   // Resolve merchant by PAY merchant id from event metadata/reference; never trust payload merchant_id without matching a stored credential.
   const merchantId=payload.data?.merchant_id||payload.merchant_id;
   if(!merchantId)return json({error:"merchant_not_found"},400);
-  const {data:integration}=await sb.from("merchant_integrations").select("pay_webhook_secret").eq("merchant_id",merchantId).single();
-  if(!integration?.pay_webhook_secret)return json({error:"unknown_merchant"},401);
-  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(integration.pay_webhook_secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const {data:integration}=await sb.from("merchant_integrations").select("user_id").eq("merchant_id",merchantId).maybeSingle();
+  const ownerId=integration?.user_id||merchantId;
+  const {data:secret}=await sb.from("merchant_secrets").select("pay_webhook_secret").eq("user_id",ownerId).maybeSingle();
+  if(!secret?.pay_webhook_secret)return json({error:"unknown_merchant"},401);
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret.pay_webhook_secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const expected=hex(new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(ts+"."+raw))));
   if(!safeEqual(expected,match[2].toLowerCase()))return json({error:"invalid_signature"},401);
   const reference=payload.data?.reference;
