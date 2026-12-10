@@ -61,21 +61,21 @@ function PublicCheckout(){
  },[slug]);
  useEffect(()=>{if(remaining===null||remaining<=0)return;const id=window.setInterval(()=>setRemaining(v=>v===null?null:Math.max(0,v-1)),1000);return()=>window.clearInterval(id)},[remaining!==null&&remaining>0]);
  const total=useMemo(()=>Number(product?.price||0)+bumps.filter(b=>selected.includes(b.id)).reduce((sum,b)=>sum+Number(b.price),0),[product,bumps,selected]);
- const methods=useMemo(()=>{if(!product||product.currency!=="MZN")return [];const listed=Array.isArray(product.payment_methods)?product.payment_methods:Array.isArray(product.allowed_methods)?product.allowed_methods:null;return ["mpesa","emola",...(product.allow_mkesh||listed?.includes("mkesh")?["mkesh"]:[]),...(product.allow_card||listed?.includes("card")?["card"]:[])];},[product]);
+ const methods=useMemo(()=>{if(!product)return [];if(product.currency==="ZAR")return ["payfast"];if(product.currency!=="MZN")return [];const listed=Array.isArray(product.payment_methods)?product.payment_methods:Array.isArray(product.allowed_methods)?product.allowed_methods:null;return ["mpesa","emola",...(product.allow_mkesh||listed?.includes("mkesh")?["mkesh"]:[]),...(product.allow_card||listed?.includes("card")?["card"]:[])];},[product]);
  const nameError=touched.name&&name.trim().split(/\s+/).filter(Boolean).length<2?t.invalidName:"";
  const emailError=touched.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)?t.invalidEmail:"";
  const digits=phone.replace(/\D/g,"");
  const phoneValid=method==="mpesa"?/^8[45]\d{7}$/.test(digits):method==="emola"?/^8[67]\d{7}$/.test(digits):method==="mkesh"?/^8[23]\d{7}$/.test(digits):method==="card"?true:/^27\d{9}$/.test(digits);
  const phoneError=touched.phone&&method!=="card"&&!phoneValid?t.invalidPhone:"";
  const formValid=name.trim().split(/\s+/).filter(Boolean).length>=2&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&(method==="card"||phoneValid)&&!(method==="card"&&total<50);
- const methodLabel=method==="mpesa"?t.phoneMpesa:method==="emola"?t.phoneEmola:t.phoneMkesh;
+ const methodLabel=method==="mpesa"?t.phoneMpesa:method==="emola"?t.phoneEmola:method==="mkesh"?t.phoneMkesh:"";
  const submit=async()=>{
   setTouched({name:true,email:true,phone:true});setError("");
   if(!formValid){setError(method==="card"&&total<50?t.minCard:!name.trim()||name.trim().split(/\s+/).length<2?t.invalidName:! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)?t.invalidEmail:t.invalidPhone);return;}
   if(!product||!base||!anon)return;
   setBusy(true);
   try{
-   const fullPhone=method==="card"?"":"258"+digits;
+   const fullPhone=method==="card"?"":method==="payfast"?"27"+digits:"258"+digits;
    const response=await fetch(base+"/functions/v1/pay-create-charge",{method:"POST",headers:{apikey:anon,Authorization:"Bearer "+anon,"Content-Type":"application/json"},body:JSON.stringify({slug,nome:name,email,telefone:fullPhone,metodo:method,bumps_escolhidos:selected})});
    const data=await response.json();
    if(!response.ok)throw new Error(data.error||t.error);
@@ -110,11 +110,11 @@ function PublicCheckout(){
       <h2>{t.contact}</h2>
       <label className="checkout-field"><span><UserRound size={14}/>{t.name}</span><input value={name} onBlur={()=>setTouched(v=>({...v,name:true}))} onChange={e=>setName(e.target.value)} placeholder={t.name} autoComplete="name"/>{nameError&&<small className="field-error">{nameError}</small>}</label>
       <label className="checkout-field"><span><Mail size={14}/>{t.email}</span><input type="email" value={email} onBlur={()=>setTouched(v=>({...v,email:true}))} onChange={e=>setEmail(e.target.value)} placeholder="email@example.com" autoComplete="email"/>{emailError&&<small className="field-error">{emailError}</small>}</label>
-      <label className="checkout-field"><span><Smartphone size={14}/>{t.phone}</span><div className="checkout-phone"><span>+258</span><input inputMode="numeric" value={phone} onBlur={()=>setTouched(v=>({...v,phone:true}))} onChange={e=>setPhone(e.target.value.replace(/\D/g,"").slice(0,9))} placeholder="84 123 4567" maxLength={9}/></div>{method!=="card"&&<small className="field-help">{methodLabel}</small>}{phoneError&&<small className="field-error">{phoneError}</small>}</label>
+      <label className="checkout-field"><span><Smartphone size={14}/>{t.phone}</span><div className="checkout-phone"><span>{method==="payfast"?"+27":"+258"}</span><input inputMode="numeric" value={phone} onBlur={()=>setTouched(v=>({...v,phone:true}))} onChange={e=>setPhone(e.target.value.replace(/\D/g,"").slice(0,9))} placeholder={method==="payfast"?"82 123 4567":"84 123 4567"} maxLength={9}/></div>{method!=="card"&&<small className="field-help">{methodLabel}</small>}{phoneError&&<small className="field-error">{phoneError}</small>}</label>
      </section>
      <section className="checkout-block">
       <h2>{t.method}</h2>
-      <div className="checkout-methods">{methods.map(m=><button type="button" key={m} className={"checkout-method "+(method===m?"active":"")} onClick={()=>{setMethod(m);setTouched(v=>({...v,phone:false}));setError("");}}><span className={"method-symbol method-"+m}>{m==="mpesa"?"M":m==="emola"?"e":m==="mkesh"?"mK":"V"}</span><span>{m==="mpesa"?t.mpesa:m==="emola"?t.emola:m==="mkesh"?t.mkesh:t.card}</span><i>{method===m?"✓":""}</i></button>)}</div>
+      <div className="checkout-methods">{methods.map(m=><button type="button" key={m} className={"checkout-method "+(method===m?"active":"")} onClick={()=>{setMethod(m);setTouched(v=>({...v,phone:false}));setError("");}}><span className={"method-symbol method-"+m}>{m==="mpesa"?"M":m==="emola"?"e":m==="mkesh"?"mK":m==="card"?"V":"P"}</span><span>{m==="mpesa"?t.mpesa:m==="emola"?t.emola:m==="mkesh"?t.mkesh:m==="card"?t.card:"PayFast"}</span><i>{method===m?"✓":""}</i></button>)}</div>
      </section>
      {bumps.length>0&&<section className="checkout-block checkout-bumps"><h2>{t.bumps}</h2>{bumps.map(b=>{const active=selected.includes(b.id);return <label key={b.id} className={"checkout-bump-card "+(active?"selected":"")}><input type="checkbox" checked={active} onChange={e=>setSelected(v=>e.target.checked?[...v,b.id]:v.filter(x=>x!==b.id))}/><span className="bump-check"/>{b.image_url&&<img src={b.image_url} alt=""/>}<span className="bump-copy"><b>{b.name}</b>{b.description&&<small>{b.description}</small>}</span><span className="bump-price">+{fmt(Number(b.price))}</span><em>{t.one}</em></label>})}</section>}
      <section className="checkout-summary"><h2>{t.summary}</h2><div><span>{t.subtotal}</span><span>{fmt(Number(product.price))}</span></div>{bumps.filter(b=>selected.includes(b.id)).map(b=><div key={b.id}><span>{b.name}</span><span>{fmt(Number(b.price))}</span></div>)}<div className="summary-total"><b>{t.total}</b><strong key={total}>{fmt(total)}</strong></div></section>
