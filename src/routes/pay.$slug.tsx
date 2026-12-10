@@ -45,7 +45,7 @@ function PublicCheckout(){
      setBumps(Array.isArray(rawBumps)?rawBumps.map((b:any)=>({id:b.id,name:b.name,price:Number(b.price),description:b.description??null,image_url:b.image_url??null})):[]);
      const available=Array.isArray(p.payment_methods)?p.payment_methods:Array.isArray(p.allowed_methods)?p.allowed_methods:[];
      const defaults=["mpesa","emola",...(p.allow_mkesh||available.includes("mkesh")?["mkesh"]:[]),...(p.allow_card||available.includes("card")?["card"]:[])];
-     setMethod(defaults[0]||"mpesa");
+     setMethod(p.currency==="ZAR"?"payfast":defaults[0]||"mpesa");
      if(p.countdown_minutes){
       const key="pay-countdown:"+slug;
       let deadline=0;
