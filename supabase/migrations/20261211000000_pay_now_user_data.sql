@@ -83,8 +83,7 @@ grant all on public.merchant_integrations to service_role;
 
 -- Safe status view: contains no secret material, only configured flags and masked labels.
 drop view if exists public.merchant_integration_status;
-create view public.merchant_integration_status
-with (security_invoker=true) as
+create view public.merchant_integration_status as
 select user_id,
        (coalesce(pay_merchant_id,'') <> '') as pay_merchant_id_configured,
        case when coalesce(pay_merchant_id,'')='' then null else '••••••'||right(pay_merchant_id,4) end as pay_merchant_id_masked,
