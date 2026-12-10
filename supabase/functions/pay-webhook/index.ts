@@ -1,5 +1,7 @@
 // Supabase Edge Function. Deploy with --no-verify-jwt only for public webhook endpoints.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { sendMetaPurchase } from "../_shared/meta-purchase.ts";
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 const cors = { "Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods":"POST, GET, OPTIONS" };
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
 const supabase=()=>createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -34,7 +36,7 @@ Deno.serve(async req=>{
    if(order&&state==="successful"){
     const {data:customer}=await sb.from("customers").upsert({merchant_id:order.merchant_id,name:order.customer_name,email:order.customer_email,phone:order.customer_contact,total_spent:order.amount,purchases:1},{onConflict:"merchant_id,email"}).select("id").single();
     if(customer)await sb.from("orders").update({customer_id:customer.id}).eq("id",order.id);
-    // Delivery and Pushcut are dispatched asynchronously by dedicated functions in production.
+    // Meta CAPI is best-effort and runs outside the payment/webhook response path.\n    EdgeRuntime.waitUntil(sendMetaPurchase(sb,order).catch(error=>console.error("meta-purchase-dispatch",error)));\n    // Delivery and Pushcut remain unchanged and independent.
    }
   }else if(event==="payout.paid"){
    await sb.from("payouts").update({state:"paid",updated_at:new Date().toISOString()}).eq("pay_reference",reference);
