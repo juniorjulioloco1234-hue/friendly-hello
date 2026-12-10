@@ -6,7 +6,7 @@ Deno.serve(async req=>{
  if(req.method!=="POST")return json({error:"Método não permitido."},405);
  try{
   const url=Deno.env.get("SUPABASE_URL")!,anon=Deno.env.get("SUPABASE_ANON_KEY")!,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const token=req.headers.get("Authorization")?.replace(/^Bearer\\s+/i,"");
+  const token=req.headers.get("Authorization")?.replace(/^Bearer\s+/i,"");
   if(!token)return json({error:"Sessão necessária."},401);
   const auth=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false}});
   const {data:{user},error:authError}=await auth.auth.getUser(token);
@@ -18,7 +18,7 @@ Deno.serve(async req=>{
   ]);
   if(settingsError||secretError)throw settingsError||secretError;
   const pixelId=String(settings?.pixel_id||"").trim(),accessToken=String(secret?.meta_access_token||"").trim();
-  if(!/^\\d+$/.test(pixelId))return json({error:"Guarde primeiro um Pixel ID válido."},400);
+  if(!/^\d+$/.test(pixelId))return json({error:"Guarde primeiro um Pixel ID válido."},400);
   if(!accessToken)return json({error:"Guarde o Token da API de Conversões para enviar o teste."},400);
   const eventId=crypto.randomUUID(),sourceUrl=(req.headers.get("origin")||Deno.env.get("APP_BASE_URL")||"https://example.com")+"/";
   const {data:log,error:logError}=await admin.from("pixel_event_log").insert({merchant_id:user.id,event_name:"TestEvent",event_id:eventId,status:"processing"}).select("id").single();
