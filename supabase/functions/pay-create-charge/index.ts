@@ -50,8 +50,8 @@ Deno.serve(async req => {
     const orderId=crypto.randomUUID();
     const fee=0;
     const net=amount;
-    const origin=req.headers.get("origin")||Deno.env.get("APP_BASE_URL")||"";
-    const eventSourceUrl=origin?new URL("/pay/"+slug,origin).toString():null;
+    let eventSourceUrl:string|null=null;
+    try{const origin=req.headers.get("origin")||Deno.env.get("APP_BASE_URL")||"";if(origin)eventSourceUrl=new URL("/pay/"+slug,origin).toString();}catch{/* tracking metadata must never block payment creation */}
     const {error:orderError}=await admin.from("orders").insert({
       id:orderId,user_id:ownerId,merchant_id:ownerId,product_id:product.id,customer_id:customer.id,
       idempotency_key:orderId,method,currency:rule.currency,amount,fee,net,state:"pending",
