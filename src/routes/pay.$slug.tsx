@@ -68,7 +68,7 @@ function PublicCheckout(){
      const poll=window.setInterval(async()=>{
        tries++;
        try{
-         const r=await fetch(base+"/functions/v1/pay-get-charge?reference="+encodeURIComponent(data.reference),{headers:{apikey:anon!,Authorization:"Bearer "+anon!}});
+         const r=await fetch(base+"/functions/v1/pay-get-charge?order_id="+encodeURIComponent(data.order_id),{headers:{apikey:anon!,Authorization:"Bearer "+anon!}});
          const status=await r.json();
          if(["successful","paid","succeeded","completed"].includes(String(status.state).toLowerCase())){window.clearInterval(poll);setDone(true);setPending(false);}
          else if(["failed","cancelled","expired","reversed"].includes(String(status.state).toLowerCase())||tries>=40){window.clearInterval(poll);setPending(false);setError("Pagamento não confirmado. Verifique o estado antes de tentar novamente.");}
