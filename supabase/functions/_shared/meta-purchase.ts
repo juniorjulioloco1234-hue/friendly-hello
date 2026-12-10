@@ -53,7 +53,7 @@ export async function sendMetaPurchase(admin:SupabaseClient, order:any):Promise<
    }]
   };
   if(settings?.test_event_code)eventData.test_event_code=settings.test_event_code;
-  const response=await fetch("https://graph.facebook.com/v21.0/"+encodeURIComponent(pixelId)+"/events?access_token="+encodeURIComponent(token),{
+  const response=await fetch("https://graph.facebook.com/v27.0/"+encodeURIComponent(pixelId)+"/events?access_token="+encodeURIComponent(token),{
    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(eventData),signal:AbortSignal.timeout(5000)
   });
   const result=await response.json().catch(()=>({}));
