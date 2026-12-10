@@ -50,6 +50,7 @@ drop policy if exists pixel_event_log_owner_all on public.pixel_event_log;
 create policy pixel_event_log_owner_all on public.pixel_event_log
   for all to authenticated using (merchant_id=auth.uid()) with check (merchant_id=auth.uid());
 grant select,insert,update,delete on public.pixel_event_log to authenticated;
+grant all on public.pixel_settings, public.pixel_event_log to service_role;
 
 -- Public checkout can retrieve only the public Pixel ID and event switches.
 create or replace function public.get_checkout_pixel(p_slug text)
