@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect,useMemo,useState } from "react";
 import { ShieldCheck,LoaderCircle,CheckCircle2,AlertCircle,Wallet,ShoppingCart,Lock,Clock3,Smartphone,Mail,UserRound,ChevronRight } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { methodLogos } from "@/lib/method-logos";
 
 export const Route=createFileRoute("/pay/$slug")({
  head:()=>({meta:[
@@ -141,7 +142,7 @@ function PublicCheckout(){
      </section>
      <section className="checkout-block">
       <h2>{t.method}</h2>
-      <div className="checkout-methods">{methods.map(m=><button type="button" key={m} className={"checkout-method "+(method===m?"active":"")} onClick={()=>{setMethod(m);setTouched(v=>({...v,phone:false}));setError("");}}><span className={"method-symbol method-"+m}>{m==="mpesa"?"M":m==="emola"?"e":m==="mkesh"?"mK":m==="card"?"V":"P"}</span><span>{m==="mpesa"?t.mpesa:m==="emola"?t.emola:m==="mkesh"?t.mkesh:m==="card"?t.card:"PayFast"}</span><i>{method===m?"✓":""}</i></button>)}</div>
+      <div className="checkout-methods">{methods.map(m=><button type="button" key={m} className={"checkout-method "+(method===m?"active":"")} onClick={()=>{setMethod(m);setTouched(v=>({...v,phone:false}));setError("");}}>{methodLogos[m]?<img className="method-logo" src={methodLogos[m]} alt="" width={40} height={40}/>:<span className={"method-symbol method-"+m}>{m==="mpesa"?"M":m==="emola"?"e":m==="mkesh"?"mK":m==="card"?"V":"P"}</span>}<span>{m==="mpesa"?t.mpesa:m==="emola"?t.emola:m==="mkesh"?t.mkesh:m==="card"?t.card:"PayFast"}</span><i>{method===m?"✓":""}</i></button>)}</div>
      </section>
      {bumps.length>0&&<section className="checkout-block checkout-bumps"><h2>{t.bumps}</h2>{bumps.map(b=>{const active=selected.includes(b.id);return <label key={b.id} className={"checkout-bump-card "+(active?"selected":"")}><input type="checkbox" checked={active} onChange={e=>setSelected(v=>e.target.checked?[...v,b.id]:v.filter(x=>x!==b.id))}/><span className="bump-check"/>{b.image_url&&<img src={b.image_url} alt=""/>}<span className="bump-copy"><b>{b.name}</b>{b.description&&<small>{b.description}</small>}</span><span className="bump-price">+{fmt(Number(b.price))}</span><em>{t.one}</em></label>})}</section>}
      <section className="checkout-summary"><h2>{t.summary}</h2><div><span>{t.subtotal}</span><span>{fmt(Number(product.price))}</span></div>{bumps.filter(b=>selected.includes(b.id)).map(b=><div key={b.id}><span>{b.name}</span><span>{fmt(Number(b.price))}</span></div>)}<div className="summary-total"><b>{t.total}</b><strong key={total}>{fmt(total)}</strong></div></section>
