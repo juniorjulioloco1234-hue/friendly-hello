@@ -38,8 +38,8 @@ function PublicCheckout(){
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[loading,setLoading]=useState(true),[pending,setPending]=useState(false),[done,setDone]=useState(false),[remaining,setRemaining]=useState<number|null>(null);
  const [touched,setTouched]=useState({name:false,email:false,phone:false});
  const [pixelConfig,setPixelConfig]=useState<any>(null),[paidOrderId,setPaidOrderId]=useState("");
- const base=import.meta.env.VITE_SUPABASE_URL as string|undefined;
- const anon=import.meta.env.VITE_SUPABASE_ANON_KEY as string|undefined;
+ const base=import.meta.env["VITE_SUPABASE_URL"] as string|undefined;
+ const anon=import.meta.env["VITE_SUPABASE_ANON_KEY"] as string|undefined;
  const language=product?.checkout_language==="en"?"en":product?.checkout_language==="es"?"es":"pt";
  const t=copy[language];
  useEffect(()=>{
@@ -78,9 +78,9 @@ function PublicCheckout(){
  useEffect(()=>{if(remaining===null||remaining<=0)return;const id=window.setInterval(()=>setRemaining(v=>v===null?null:Math.max(0,v-1)),1000);return()=>window.clearInterval(id)},[remaining!==null&&remaining>0]);
  const activePixelId=String(product?.pixel_id||pixelConfig?.product_pixel_id||pixelConfig?.merchant_pixel_id||"").trim();
  const enabledPixelEvents=pixelConfig?.enabled_events||{PageView:true,InitiateCheckout:true,Purchase:true};
+ const total=useMemo(()=>Number(product?.price||0)+bumps.filter(b=>selected.includes(b.id)).reduce((sum,b)=>sum+Number(b.price),0),[product,bumps,selected]);
  useEffect(()=>{if(!activePixelId||!product)return;try{const key="PageView:"+slug+":"+activePixelId;if(enabledPixelEvents.PageView!==false&&!metaEventKeys.has(key)){getMetaFbq(activePixelId)("track","PageView");metaEventKeys.add(key);if(base&&anon)void fetch(base+"/functions/v1/pixel-browser-event",{method:"POST",headers:{apikey:anon,Authorization:"Bearer "+anon,"Content-Type":"application/json"},body:JSON.stringify({slug,event_name:"PageView",event_id:key})}).catch(()=>{});}}catch(error){console.warn("Meta Pixel PageView indisponível",error);}},[activePixelId,product,slug,pixelConfig]);
  useEffect(()=>{if(!done||!paidOrderId||!product||!activePixelId||enabledPixelEvents.Purchase===false)return;try{const key="Purchase:"+paidOrderId;if(metaEventKeys.has(key))return;getMetaFbq(activePixelId)("track","Purchase",{value:Number(total),currency:String(product.currency||"MZN").toUpperCase(),content_name:product.name,content_ids:[product.id],content_type:"product"},{eventID:paidOrderId});metaEventKeys.add(key);}catch(error){console.warn("Meta Pixel Purchase indisponível",error);}},[done,paidOrderId,product,activePixelId,total,pixelConfig]);
- const total=useMemo(()=>Number(product?.price||0)+bumps.filter(b=>selected.includes(b.id)).reduce((sum,b)=>sum+Number(b.price),0),[product,bumps,selected]);
  const methods=useMemo(()=>{if(!product)return [];if(product.currency==="ZAR")return ["payfast"];if(product.currency!=="MZN")return [];const listed=Array.isArray(product.payment_methods)?product.payment_methods:Array.isArray(product.allowed_methods)?product.allowed_methods:null;return ["mpesa","emola",...(product.allow_mkesh||listed?.includes("mkesh")?["mkesh"]:[]),...(product.allow_card||listed?.includes("card")?["card"]:[])];},[product]);
  const nameError=touched.name&&name.trim().split(/\s+/).filter(Boolean).length<2?t.invalidName:"";
  const emailError=touched.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)?t.invalidEmail:"";
