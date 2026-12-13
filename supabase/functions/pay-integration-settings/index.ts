@@ -16,7 +16,7 @@ Deno.serve(async req=>{
   if(req.method==="GET"){
    const {data,error}=await admin.from("merchant_integrations").select("*").eq("user_id",user.id).maybeSingle();
    if(error)throw error;
-   return json({pay_merchant_id_configured:!!data?.pay_merchant_id,pay_merchant_id:data?.pay_merchant_id??"",pay_wallet_id_configured:!!data?.pay_wallet_id,pay_wallet_id:data?.pay_wallet_id??"",pushcut_enabled:!!data?.pushcut_enabled,debito_merchant_id:data?.debito_merchant_id??"",debito_wallet_code:data?.debito_wallet_code??""});
+   return json({pay_merchant_id_configured:!!data?.pay_merchant_id,pay_merchant_id:data?.pay_merchant_id??"",pay_wallet_id_configured:!!data?.pay_wallet_id,pay_wallet_id:data?.pay_wallet_id??"",pushcut_enabled:!!data?.pushcut_enabled,debito_merchant_id:data?.debito_merchant_id??"",debito_wallet_code:data?.debito_wallet_code??"",debito_wallets:data?.debito_wallets??{}});
   }
   const body=await req.json();
   if(body.action==="test"&&body.provider==="debito"){
@@ -25,9 +25,11 @@ Deno.serve(async req=>{
     admin.from("merchant_secrets").select("*").eq("user_id",user.id).maybeSingle()
    ]);
    if(iError)throw iError;if(sError)throw sError;
-   if(!integration?.debito_wallet_code||!secret?.debito_api_key)return json({error:"Configure primeiro as credenciais da Débito Pay."},400);
-   const response=await fetch(DEBITO_API+"/wallet-balance?wallet_code="+encodeURIComponent(integration.debito_wallet_code),{headers:{Authorization:"Bearer "+secret.debito_api_key,Accept:"application/json"}});
-   return json({connected:response.ok,status:response.status}); // always 200 so the UI can show the status
+   const codes=[...new Set([integration?.debito_wallet_code,...Object.values(integration?.debito_wallets||{})].filter(Boolean).map(String))];
+   if(!codes.length||!secret?.debito_api_key)return json({error:"Configure primeiro as credenciais da Débito Pay."},400);
+   // Test every configured wallet (one per method) with the same API key.
+   const results=await Promise.all(codes.map(async code=>{const r=await fetch(DEBITO_API+"/wallet-balance?wallet_code="+encodeURIComponent(code),{headers:{Authorization:"Bearer "+secret.debito_api_key,Accept:"application/json"}});return {wallet_code:code,ok:r.ok,status:r.status};}));
+   return json({connected:results.every(r=>r.ok),status:results.find(r=>!r.ok)?.status??200,wallets:results}); // always 200 so the UI can show the status
   }
   if(body.action==="test"){
    const [{data:integration,error:iError},{data:secret,error:sError}]=await Promise.all([
@@ -44,6 +46,20 @@ Deno.serve(async req=>{
   if(body.debito_wallet_code!==undefined&&!/^\d{5}$/.test(String(body.debito_wallet_code)))return json({error:"O wallet code da Débito Pay tem 5 dígitos."},400);
   for(const key of ["pay_merchant_id","pay_wallet_id","pushcut_enabled","debito_merchant_id","debito_wallet_code"]){
    if(Object.prototype.hasOwnProperty.call(body,key))row[key]=body[key];
+  }
+  if(body.debito_wallets!==undefined){
+   const input=body.debito_wallets;
+   if(typeof input!=="object"||input===null||Array.isArray(input))return json({error:"Carteiras inválidas."},400);
+   const {data:current}=await admin.from("merchant_integrations").select("*").eq("user_id",user.id).maybeSingle();
+   const merged:Record<string,string>={...(current?.debito_wallets||{})};
+   for(const [method,value] of Object.entries(input as Record<string,unknown>)){
+    if(!["mpesa","emola","mkesh","card","payfast"].includes(method))return json({error:"Método de carteira inválido."},400);
+    const code=String(value??"").trim();
+    if(code==="")delete merged[method];
+    else if(!/^\d{5}$/.test(code))return json({error:"Cada wallet code da Débito Pay tem 5 dígitos."},400);
+    else merged[method]=code;
+   }
+   row.debito_wallets=merged;
   }
   if(Object.keys(row).length===2)return json({error:"Não foram enviados dados de integração."},400);
   const {error}=await admin.from("merchant_integrations").upsert(row,{onConflict:"user_id"});

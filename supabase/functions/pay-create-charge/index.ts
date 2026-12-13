@@ -76,14 +76,17 @@ Deno.serve(async req => {
 
     if(provider==="debito"){
       const [{data:dIntegration,error:dIntegrationError},{data:dSecret,error:dSecretError}]=await Promise.all([
-        admin.from("merchant_integrations").select("debito_merchant_id,debito_wallet_code").eq("user_id",ownerId).maybeSingle(),
+        admin.from("merchant_integrations").select("*").eq("user_id",ownerId).maybeSingle(),
         admin.from("merchant_secrets").select("debito_api_key").eq("user_id",ownerId).maybeSingle()
       ]);
       if(dIntegrationError) throw dIntegrationError;
       if(dSecretError) throw dSecretError;
-      if(!dIntegration?.debito_merchant_id || !dIntegration?.debito_wallet_code || !dSecret?.debito_api_key) {
+      // Each Débito Pay wallet belongs to one method (M-Pesa, e-Mola, ...): use the wallet of this
+      // method, falling back to the default wallet when the merchant only has one.
+      const walletCode=String((dIntegration?.debito_wallets||{})[method]||dIntegration?.debito_wallet_code||"");
+      if(!dIntegration?.debito_merchant_id || !walletCode || !dSecret?.debito_api_key) {
         await admin.from("orders").update({state:"failed"}).eq("id",orderId);
-        return json({error:"O comerciante ainda não configurou as credenciais da Débito Pay."},503);
+        return json({error:"O comerciante ainda não configurou a Débito Pay para este método de pagamento."},503);
       }
       // Cards and PayFast use the hosted checkout, which sends the buyer back to return_url.
       let returnUrl:string|undefined;
@@ -106,7 +109,7 @@ Deno.serve(async req => {
       if(eventSourceUrl) dHeaders["X-Customer-Origin"]=eventSourceUrl;
       const dBody:Record<string,unknown>={
         action:"process",payment_method:method==="card"?"visa_mastercard":method,
-        merchant_id:dIntegration.debito_merchant_id,wallet_code:dIntegration.debito_wallet_code,
+        merchant_id:dIntegration.debito_merchant_id,wallet_code:walletCode,
         amount,currency:rule.currency,source:"gateway",source_id:orderId,
         customer_name:name,customer_email:email
       };
