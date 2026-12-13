@@ -1,6 +1,6 @@
 // Supabase Edge Function. Deploy with --no-verify-jwt only for public webhook endpoints.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { sendMetaPurchase } from "../_shared/meta-purchase.ts";
+import { markOrderSuccessful } from "../_shared/order-paid.ts";
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 const cors = { "Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods":"POST, GET, OPTIONS" };
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
@@ -34,16 +34,11 @@ Deno.serve(async req=>{
   const {error:dedupe}=await sb.from("webhook_events").insert({user_id:linkedOrder?.user_id||linkedOrder?.merchant_id||null,event_id:eventId,event,payload});
   if(dedupe?.code==="23505")return json({received:true,duplicate:true});
   if(dedupe)return json({error:"event_store_failed"},500);
-  if(event==="payment.succeeded"||event==="payment.failed"){
-   const state=event==="payment.succeeded"?"successful":"failed";
-   const {data:order}=await sb.from("orders").update({state,paid_at:state==="successful"?new Date().toISOString():null}).eq("reference",reference).select("*").single();
-   if(order&&state==="successful"){
-    const {data:customer}=await sb.from("customers").upsert({merchant_id:order.merchant_id,name:order.customer_name,email:order.customer_email,phone:order.customer_contact,total_spent:order.amount,purchases:1},{onConflict:"merchant_id,email"}).select("id").single();
-    if(customer)await sb.from("orders").update({customer_id:customer.id}).eq("id",order.id);
-    // Meta CAPI is best-effort and runs outside the payment/webhook response path.
-    EdgeRuntime.waitUntil(sendMetaPurchase(sb,order).catch(error=>console.error("meta-purchase-dispatch",error)));
-    // Delivery and Pushcut remain unchanged and independent.
-   }
+  if(event==="payment.succeeded"){
+   const {data:order}=reference?await sb.from("orders").select("id").eq("reference",reference).maybeSingle():{data:null};
+   if(order)await markOrderSuccessful(sb,order.id);
+  }else if(event==="payment.failed"){
+   await sb.from("orders").update({state:"failed",paid_at:null}).eq("reference",reference).neq("state","successful");
   }else if(event==="payout.paid"){
    await sb.from("payouts").update({state:"paid",updated_at:new Date().toISOString()}).eq("pay_reference",reference);
   }

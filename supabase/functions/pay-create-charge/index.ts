@@ -1,14 +1,27 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { DEBITO_API, PAY_API, resolveProvider, type Provider } from "../_shared/providers.ts";
+import { markOrderSuccessful } from "../_shared/order-paid.ts";
 
 const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,x-client-info,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS"};
 const json = (body: unknown, status=200) => new Response(JSON.stringify(body), {status,headers:{...cors,"Content-Type":"application/json"}});
 const db = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {auth:{persistSession:false}});
-const rules: Record<string,{currency:string;min:number;phone?:RegExp}> = {
-  mpesa:{currency:"MZN",min:10,phone:/^2588[45]\d{7}$/},
-  emola:{currency:"MZN",min:5,phone:/^2588[678]\d{7}$/},
-  mkesh:{currency:"MZN",min:10,phone:/^2588[23]\d{7}$/},
-  card:{currency:"MZN",min:50},
-  payfast:{currency:"ZAR",min:27,phone:/^27\d{9}$/}
+type Rule={currency:string;min:number;phone?:RegExp};
+const rulesByProvider: Record<Provider,Record<string,Rule>> = {
+  pay:{
+    mpesa:{currency:"MZN",min:10,phone:/^2588[45]\d{7}$/},
+    emola:{currency:"MZN",min:5,phone:/^2588[678]\d{7}$/},
+    mkesh:{currency:"MZN",min:10,phone:/^2588[23]\d{7}$/},
+    card:{currency:"MZN",min:50},
+    payfast:{currency:"ZAR",min:27,phone:/^27\d{9}$/}
+  },
+  // Minimums from the Débito Pay documentation (PayFast: 5 ZAR).
+  debito:{
+    mpesa:{currency:"MZN",min:10,phone:/^2588[45]\d{7}$/},
+    emola:{currency:"MZN",min:5,phone:/^2588[678]\d{7}$/},
+    mkesh:{currency:"MZN",min:10,phone:/^2588[23]\d{7}$/},
+    card:{currency:"MZN",min:50},
+    payfast:{currency:"ZAR",min:5,phone:/^27\d{9}$/}
+  }
 };
 
 Deno.serve(async req => {
@@ -23,13 +36,13 @@ Deno.serve(async req => {
     const method=String(body.metodo ?? body.method ?? "").toLowerCase();
     const chosen=Array.isArray(body.bumps_escolhidos ?? body.bumps) ? (body.bumps_escolhidos ?? body.bumps) : [];
     if(!slug || name.length<2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({error:"Introduza produto, nome e email válidos."},400);
-    const rule=rules[method];
+    const admin=db();
+    const {data:product,error:productError}=await admin.from("products").select("id,user_id,merchant_id,name,price,currency,is_active,mzn_provider").eq("slug",slug).eq("is_active",true).maybeSingle();
+    if(productError || !product) return json({error:"Produto indisponível."},404);
+    const provider=resolveProvider(product.mzn_provider);
+    const rule=rulesByProvider[provider][method];
     if(!rule) return json({error:"Método de pagamento inválido."},400);
     if(rule.phone && !rule.phone.test(phone)) return json({error:"Número de telefone inválido para o método seleccionado."},400);
-
-    const admin=db();
-    const {data:product,error:productError}=await admin.from("products").select("id,user_id,merchant_id,name,price,currency,is_active").eq("slug",slug).eq("is_active",true).maybeSingle();
-    if(productError || !product) return json({error:"Produto indisponível."},404);
     if(product.currency!==rule.currency) return json({error:"Método de pagamento incompatível com a moeda do produto."},400);
 
     const requestedIds=[...new Set(chosen.filter((x:unknown)=>typeof x==="string"))];
@@ -55,10 +68,70 @@ Deno.serve(async req => {
     const {error:orderError}=await admin.from("orders").insert({
       id:orderId,user_id:ownerId,merchant_id:ownerId,product_id:product.id,customer_id:customer.id,
       idempotency_key:orderId,method,currency:rule.currency,amount,fee,net,state:"pending",
-      bumps:validBumps||[],customer_name:name,customer_email:email,customer_contact:phone||null
+      bumps:validBumps||[],customer_name:name,customer_email:email,customer_contact:phone||null,
+      ...(provider==="debito"?{provider:"debito"}:{})
     });
     if(orderError) throw orderError;
     if(eventSourceUrl){try{await admin.from("orders").update({event_source_url:eventSourceUrl}).eq("id",orderId);}catch{/* optional tracking metadata must not block payment */}}
+
+    if(provider==="debito"){
+      const [{data:dIntegration,error:dIntegrationError},{data:dSecret,error:dSecretError}]=await Promise.all([
+        admin.from("merchant_integrations").select("debito_merchant_id,debito_wallet_code").eq("user_id",ownerId).maybeSingle(),
+        admin.from("merchant_secrets").select("debito_api_key").eq("user_id",ownerId).maybeSingle()
+      ]);
+      if(dIntegrationError) throw dIntegrationError;
+      if(dSecretError) throw dSecretError;
+      if(!dIntegration?.debito_merchant_id || !dIntegration?.debito_wallet_code || !dSecret?.debito_api_key) {
+        await admin.from("orders").update({state:"failed"}).eq("id",orderId);
+        return json({error:"O comerciante ainda não configurou as credenciais da Débito Pay."},503);
+      }
+      // Cards and PayFast use the hosted checkout, which sends the buyer back to return_url.
+      let returnUrl:string|undefined;
+      if(eventSourceUrl){const u=new URL(eventSourceUrl);u.searchParams.set("order_id",orderId);returnUrl=u.toString();}
+      if((method==="card"||method==="payfast") && !returnUrl){
+        await admin.from("orders").update({state:"failed"}).eq("id",orderId);
+        console.error("pay-create-charge: return_url unavailable (set APP_BASE_URL)");
+        return json({error:"Erro interno ao iniciar pagamento."},500);
+      }
+      const clientIp=(req.headers.get("cf-connecting-ip")||req.headers.get("x-forwarded-for")||"").split(",")[0].trim();
+      const dHeaders:Record<string,string>={
+        "Authorization":"Bearer "+dSecret.debito_api_key,
+        "Content-Type":"application/json",
+        "Accept":"application/json",
+        "X-Idempotency-Key":orderId
+      };
+      // Real buyer data for Débito Pay's anti-fraud (this call comes from our server, not the buyer).
+      if(clientIp) dHeaders["X-Customer-IP"]=clientIp;
+      const ua=req.headers.get("user-agent"); if(ua) dHeaders["X-Customer-User-Agent"]=ua;
+      if(eventSourceUrl) dHeaders["X-Customer-Origin"]=eventSourceUrl;
+      const dBody:Record<string,unknown>={
+        action:"process",payment_method:method==="card"?"visa_mastercard":method,
+        merchant_id:dIntegration.debito_merchant_id,wallet_code:dIntegration.debito_wallet_code,
+        amount,currency:rule.currency,source:"gateway",source_id:orderId,
+        customer_name:name,customer_email:email
+      };
+      if(phone){dBody.phone=method==="payfast"?"+"+phone:phone;dBody.customer_phone=method==="payfast"?"+"+phone:phone;}
+      if(returnUrl&&(method==="card"||method==="payfast")) dBody.return_url=returnUrl;
+      const dResponse=await fetch(DEBITO_API+"/payment-orchestrator",{method:"POST",headers:dHeaders,body:JSON.stringify(dBody)});
+      const dResult=await dResponse.json().catch(()=>({}));
+      const dStatus=String(dResult.status||"").toLowerCase();
+      if(!dResponse.ok || dResult.success===false || !dResult.payment_id || dStatus==="failed" || dStatus==="expired") {
+        console.error("pay-create-charge debito",dResponse.status,dResult.error||dResult.message||dStatus);
+        await admin.from("orders").update({state:"failed"}).eq("id",orderId);
+        // Credential/wallet problems are the merchant's, not the buyer's.
+        if([401,403,404].includes(dResponse.status)) return json({error:"O comerciante ainda não configurou correctamente a Débito Pay."},503);
+        return json({error:"Falha ao iniciar pagamento."},dResponse.status>=500?502:400);
+      }
+      const paymentId=String(dResult.payment_id);
+      const {error:dUpdateError}=await admin.from("orders").update({reference:paymentId,fee:0,net:amount,checkout_url:dResult.checkout_url??null,state:"pending"}).eq("id",orderId);
+      if(dUpdateError) throw dUpdateError;
+      // M-Pesa answers synchronously: settle right away through the shared helper.
+      if(dStatus==="success"){
+        await markOrderSuccessful(admin,orderId);
+        return json({order_id:orderId,reference:paymentId,fee:0,net:amount,checkout_url:null,state:"successful"},200);
+      }
+      return json({order_id:orderId,reference:paymentId,fee:0,net:amount,checkout_url:dResult.checkout_url??null,state:"pending"},202);
+    }
 
     const [{data:integration,error:integrationError},{data:secret,error:secretError}]=await Promise.all([
       admin.from("merchant_integrations").select("pay_merchant_id,pay_wallet_id").eq("user_id",ownerId).maybeSingle(),
@@ -80,7 +153,7 @@ Deno.serve(async req => {
     };
     const chargeBody:Record<string,unknown>={method,amount,customer_name:name,customer_email:email};
     if(phone) chargeBody.customer_contact=phone;
-    const response=await fetch("https://pay.co.mz/api/public/v1/charges",{method:"POST",headers,body:JSON.stringify(chargeBody)});
+    const response=await fetch(PAY_API+"/charges",{method:"POST",headers,body:JSON.stringify(chargeBody)});
     const result=await response.json().catch(()=>({}));
     if(!response.ok) {
       await admin.from("orders").update({state:"failed"}).eq("id",orderId);

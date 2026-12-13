@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { DEBITO_API } from "../_shared/providers.ts";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,x-client-info,apikey,content-type","Access-Control-Allow-Methods":"GET,POST,OPTIONS"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
 Deno.serve(async req=>{
@@ -13,11 +14,21 @@ Deno.serve(async req=>{
   if(authError||!user)return json({error:"Sessão inválida."},401);
   const admin=createClient(url,service,{auth:{persistSession:false}});
   if(req.method==="GET"){
-   const {data,error}=await admin.from("merchant_integrations").select("pay_merchant_id,pay_wallet_id,pushcut_enabled").eq("user_id",user.id).maybeSingle();
+   const {data,error}=await admin.from("merchant_integrations").select("*").eq("user_id",user.id).maybeSingle();
    if(error)throw error;
-   return json({pay_merchant_id_configured:!!data?.pay_merchant_id,pay_merchant_id:data?.pay_merchant_id??"",pay_wallet_id_configured:!!data?.pay_wallet_id,pay_wallet_id:data?.pay_wallet_id??"",pushcut_enabled:!!data?.pushcut_enabled});
+   return json({pay_merchant_id_configured:!!data?.pay_merchant_id,pay_merchant_id:data?.pay_merchant_id??"",pay_wallet_id_configured:!!data?.pay_wallet_id,pay_wallet_id:data?.pay_wallet_id??"",pushcut_enabled:!!data?.pushcut_enabled,debito_merchant_id:data?.debito_merchant_id??"",debito_wallet_code:data?.debito_wallet_code??""});
   }
   const body=await req.json();
+  if(body.action==="test"&&body.provider==="debito"){
+   const [{data:integration,error:iError},{data:secret,error:sError}]=await Promise.all([
+    admin.from("merchant_integrations").select("*").eq("user_id",user.id).maybeSingle(),
+    admin.from("merchant_secrets").select("*").eq("user_id",user.id).maybeSingle()
+   ]);
+   if(iError)throw iError;if(sError)throw sError;
+   if(!integration?.debito_wallet_code||!secret?.debito_api_key)return json({error:"Configure primeiro as credenciais da Débito Pay."},400);
+   const response=await fetch(DEBITO_API+"/wallet-balance?wallet_code="+encodeURIComponent(integration.debito_wallet_code),{headers:{Authorization:"Bearer "+secret.debito_api_key,Accept:"application/json"}});
+   return json({connected:response.ok,status:response.status}); // always 200 so the UI can show the status
+  }
   if(body.action==="test"){
    const [{data:integration,error:iError},{data:secret,error:sError}]=await Promise.all([
     admin.from("merchant_integrations").select("pay_merchant_id,pay_wallet_id").eq("user_id",user.id).maybeSingle(),
@@ -29,7 +40,9 @@ Deno.serve(async req=>{
    return json({connected:response.ok,status:response.status},response.ok?200:502);
   }
   const row:Record<string,unknown>={user_id:user.id,merchant_id:user.id};
-  for(const key of ["pay_merchant_id","pay_wallet_id","pushcut_enabled"]){
+  if(body.debito_merchant_id!==undefined&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(body.debito_merchant_id)))return json({error:"O Merchant ID da Débito Pay deve ser um UUID."},400);
+  if(body.debito_wallet_code!==undefined&&!/^\d{5}$/.test(String(body.debito_wallet_code)))return json({error:"O wallet code da Débito Pay tem 5 dígitos."},400);
+  for(const key of ["pay_merchant_id","pay_wallet_id","pushcut_enabled","debito_merchant_id","debito_wallet_code"]){
    if(Object.prototype.hasOwnProperty.call(body,key))row[key]=body[key];
   }
   if(Object.keys(row).length===2)return json({error:"Não foram enviados dados de integração."},400);

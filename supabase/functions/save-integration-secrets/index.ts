@@ -13,13 +13,13 @@ Deno.serve(async req=>{
   if(error||!user)return json({error:"Sessão inválida."},401);
   const admin=createClient(url,service,{auth:{persistSession:false}});
   if(req.method==="GET"){
-    const {data,error:lookupError}=await admin.from("merchant_secrets").select("pay_api_key,pay_webhook_secret,pushcut_url,meta_access_token").eq("user_id",user.id).maybeSingle();
+    const {data,error:lookupError}=await admin.from("merchant_secrets").select("*").eq("user_id",user.id).maybeSingle();
     if(lookupError)throw lookupError;
-    return json({pay_api_key_configured:!!data?.pay_api_key,pay_webhook_secret_configured:!!data?.pay_webhook_secret,pushcut_url_configured:!!data?.pushcut_url,meta_access_token_configured:!!data?.meta_access_token});
+    return json({pay_api_key_configured:!!data?.pay_api_key,pay_webhook_secret_configured:!!data?.pay_webhook_secret,pushcut_url_configured:!!data?.pushcut_url,meta_access_token_configured:!!data?.meta_access_token,debito_api_key_configured:!!data?.debito_api_key,debito_webhook_secret_configured:!!data?.debito_webhook_secret});
   }
   const body=await req.json();
   const row:Record<string,unknown>={user_id:user.id};
-  for(const key of ["pay_api_key","pay_webhook_secret","pushcut_url","meta_access_token"]){
+  for(const key of ["pay_api_key","pay_webhook_secret","pushcut_url","meta_access_token","debito_api_key","debito_webhook_secret"]){
     if(Object.prototype.hasOwnProperty.call(body,key)){
       const value=body[key];
       if(typeof value!=="string"||value.length>4096)return json({error:"Valor inválido."},400);

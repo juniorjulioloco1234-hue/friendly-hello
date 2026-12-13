@@ -81,7 +81,7 @@ function PublicCheckout(){
  const total=useMemo(()=>Number(product?.price||0)+bumps.filter(b=>selected.includes(b.id)).reduce((sum,b)=>sum+Number(b.price),0),[product,bumps,selected]);
  useEffect(()=>{if(!activePixelId||!product)return;try{const key="PageView:"+slug+":"+activePixelId;if(enabledPixelEvents.PageView!==false&&!metaEventKeys.has(key)){getMetaFbq(activePixelId)("track","PageView");metaEventKeys.add(key);if(base&&anon)void fetch(base+"/functions/v1/pixel-browser-event",{method:"POST",headers:{apikey:anon,Authorization:"Bearer "+anon,"Content-Type":"application/json"},body:JSON.stringify({slug,event_name:"PageView",event_id:key})}).catch(()=>{});}}catch(error){console.warn("Meta Pixel PageView indisponível",error);}},[activePixelId,product,slug,pixelConfig]);
  useEffect(()=>{if(!done||!paidOrderId||!product||!activePixelId||enabledPixelEvents.Purchase===false)return;try{const key="Purchase:"+paidOrderId;if(metaEventKeys.has(key))return;getMetaFbq(activePixelId)("track","Purchase",{value:Number(total),currency:String(product.currency||"MZN").toUpperCase(),content_name:product.name,content_ids:[product.id],content_type:"product"},{eventID:paidOrderId});metaEventKeys.add(key);}catch(error){console.warn("Meta Pixel Purchase indisponível",error);}},[done,paidOrderId,product,activePixelId,total,pixelConfig]);
- const methods=useMemo(()=>{if(!product)return [];if(product.currency==="ZAR")return ["payfast"];if(product.currency!=="MZN")return [];const listed=Array.isArray(product.payment_methods)?product.payment_methods:Array.isArray(product.allowed_methods)?product.allowed_methods:null;return ["mpesa","emola",...(product.allow_mkesh||listed?.includes("mkesh")?["mkesh"]:[]),...(product.allow_card||listed?.includes("card")?["card"]:[])];},[product]);
+ const methods=useMemo(()=>{if(!product)return [];if(product.currency==="ZAR")return ["payfast"];if(product.currency!=="MZN")return [];const listed=Array.isArray(product.payment_methods)?product.payment_methods:Array.isArray(product.allowed_methods)?product.allowed_methods:null;return ["mpesa","emola",...(product.mzn_provider==="debito"||product.allow_mkesh||listed?.includes("mkesh")?["mkesh"]:[]),...(product.mzn_provider==="debito"||product.allow_card||listed?.includes("card")?["card"]:[])];},[product]);
  const nameError=touched.name&&name.trim().split(/\s+/).filter(Boolean).length<2?t.invalidName:"";
  const emailError=touched.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)?t.invalidEmail:"";
  const digits=phone.replace(/\D/g,"");
@@ -89,6 +89,20 @@ function PublicCheckout(){
  const phoneError=touched.phone&&method!=="card"&&!phoneValid?t.invalidPhone:"";
  const formValid=name.trim().split(/\s+/).filter(Boolean).length>=2&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&(method==="card"||phoneValid)&&!(method==="card"&&total<50);
  const methodLabel=method==="mpesa"?t.phoneMpesa:method==="emola"?t.phoneEmola:method==="mkesh"?t.phoneMkesh:"";
+ const startPolling=(orderId:string)=>{
+  setPending(true);let tries=0;
+  const poll=window.setInterval(async()=>{
+   tries++;
+   try{
+    const r=await fetch(String(base)+"/functions/v1/pay-get-charge?order_id="+encodeURIComponent(orderId),{headers:{apikey:String(anon),Authorization:"Bearer "+anon}});
+    const status=await r.json();
+    if(["successful","paid","succeeded","completed"].includes(String(status.state).toLowerCase())){window.clearInterval(poll);setDone(true);setPending(false);}
+    else if(["failed","cancelled","expired","reversed"].includes(String(status.state).toLowerCase())||tries>=40){window.clearInterval(poll);setPending(false);setError(t.error);}
+   }catch{if(tries>=40){window.clearInterval(poll);setPending(false);setError(t.error);}}
+  },4000);
+ };
+ // Card/PayFast payments return from the gateway to /pay/:slug?order_id=...: resume checking that order.
+ useEffect(()=>{if(!base||!anon||!product)return;let id:string|null=null;try{id=new URLSearchParams(window.location.search).get("order_id")}catch{}if(!id||!/^[0-9a-f-]{36}$/i.test(id))return;setPaidOrderId(id);startPolling(id);},[product]);
  const submit=async()=>{
   setTouched({name:true,email:true,phone:true});setError("");
   if(!formValid){setError(method==="card"&&total<50?t.minCard:!name.trim()||name.trim().split(/\s+/).length<2?t.invalidName:! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)?t.invalidEmail:t.invalidPhone);return;}
@@ -103,17 +117,8 @@ function PublicCheckout(){
    if(data.order_id)setPaidOrderId(String(data.order_id));
    if(data.checkout_url){window.location.assign(data.checkout_url);return;}
    if(data.state==="successful"){setDone(true);return;}
-   if(!data.reference)throw new Error("PAY reference missing");
-   setPending(true);let tries=0;
-   const poll=window.setInterval(async()=>{
-    tries++;
-    try{
-     const r=await fetch(base+"/functions/v1/pay-get-charge?order_id="+encodeURIComponent(data.order_id),{headers:{apikey:anon,Authorization:"Bearer "+anon}});
-     const status=await r.json();
-     if(["successful","paid","succeeded","completed"].includes(String(status.state).toLowerCase())){window.clearInterval(poll);setDone(true);setPending(false);}
-     else if(["failed","cancelled","expired","reversed"].includes(String(status.state).toLowerCase())||tries>=40){window.clearInterval(poll);setPending(false);setError(t.error);}
-    }catch{if(tries>=40){window.clearInterval(poll);setPending(false);setError(t.error);}}
-   },4000);
+   if(!data.reference)throw new Error("Payment reference missing");
+   startPolling(String(data.order_id));
   }catch(e){setError(e instanceof Error?e.message:t.error);}finally{setBusy(false);}
  };
  const fmt=(value:number)=>new Intl.NumberFormat("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}).format(value)+" "+(product?.currency||"MZN");
