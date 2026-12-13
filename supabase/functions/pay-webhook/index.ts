@@ -18,8 +18,12 @@ Deno.serve(async req=>{
   // Resolve merchant by PAY merchant id from event metadata/reference; never trust payload merchant_id without matching a stored credential.
   const merchantId=payload.data?.merchant_id||payload.merchant_id;
   if(!merchantId)return json({error:"merchant_not_found"},400);
-  const {data:integration}=await sb.from("merchant_integrations").select("user_id").eq("merchant_id",merchantId).maybeSingle();
-  const ownerId=integration?.user_id||merchantId;
+  // payload.data.merchant_id is the PAY merchant id (10 digits), stored in merchant_integrations.pay_merchant_id.
+  const isUuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(merchantId));
+  const {data:integration,error:lookupError}=await sb.from("merchant_integrations").select("user_id").eq("pay_merchant_id",String(merchantId)).maybeSingle();
+  if(lookupError)console.error("pay-webhook merchant lookup",lookupError);
+  const ownerId=integration?.user_id||(isUuid?String(merchantId):null);
+  if(!ownerId)return json({error:"unknown_merchant"},401);
   const {data:secret}=await sb.from("merchant_secrets").select("pay_webhook_secret").eq("user_id",ownerId).maybeSingle();
   if(!secret?.pay_webhook_secret)return json({error:"unknown_merchant"},401);
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret.pay_webhook_secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
@@ -44,5 +48,5 @@ Deno.serve(async req=>{
    await sb.from("payouts").update({state:"paid",updated_at:new Date().toISOString()}).eq("pay_reference",reference);
   }
   return json({received:true});
- }catch(_){return json({error:"webhook_processing_failed"},500)}
+ }catch(error){console.error("pay-webhook",error);return json({error:"webhook_processing_failed"},500)}
 });
