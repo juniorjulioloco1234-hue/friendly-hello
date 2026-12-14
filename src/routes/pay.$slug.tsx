@@ -16,6 +16,8 @@ export const Route=createFileRoute("/pay/$slug")({
 type Bump={id:string;name:string;price:number;description?:string|null;image_url?:string|null};
 type Product={id:string;merchant_id:string;pixel_id?:string|null;user_id?:string;name:string;description:string|null;price:number;currency:string;image_url:string|null;banner_url:string|null;checkout_language:string;store_name?:string;merchant_name?:string;countdown_minutes:number|null;delivery_url:string|null;redirect_url:string|null;payment_methods?:string[];allowed_methods?:string[];allow_mkesh?:boolean;allow_card?:boolean;mzn_provider?:string|null;order_bumps?:Bump[]};
 const metaEventKeys=new Set<string>();
+// ZumboPay products: M-Pesa is hidden until ZumboPay confirms it is back (also set ZUMBO_MPESA_ENABLED on the Edge Functions).
+const zumboMethods=()=>[...(import.meta.env["VITE_ZUMBO_MPESA"]==="true"?["mpesa"]:[]),"emola","mkesh","card"];
 function getMetaFbq(pixelId:string){
  const w=window as any;
  if(!w.fbq){
@@ -62,7 +64,7 @@ function PublicCheckout(){
      setBumps(Array.isArray(rawBumps)?rawBumps.map((b:any)=>({id:b.id,name:b.name,price:Number(b.price),description:b.description??null,image_url:b.image_url??null})):[]);
      const available=Array.isArray(p.payment_methods)?p.payment_methods:Array.isArray(p.allowed_methods)?p.allowed_methods:[];
      const defaults=["mpesa","emola",...(p.allow_mkesh||available.includes("mkesh")?["mkesh"]:[]),...(p.allow_card||available.includes("card")?["card"]:[])];
-     setMethod(p.currency==="ZAR"?"payfast":defaults[0]||"mpesa");
+     setMethod(p.currency==="ZAR"?"payfast":p.currency==="MZN"&&p.mzn_provider==="zumbo"?(zumboMethods()[0]||"emola"):defaults[0]||"mpesa");
      if(p.countdown_minutes){
       const key="pay-countdown:"+slug;
       let deadline=0;
@@ -82,7 +84,7 @@ function PublicCheckout(){
  const total=useMemo(()=>Number(product?.price||0)+bumps.filter(b=>selected.includes(b.id)).reduce((sum,b)=>sum+Number(b.price),0),[product,bumps,selected]);
  useEffect(()=>{if(!activePixelId||!product)return;try{const key="PageView:"+slug+":"+activePixelId;if(enabledPixelEvents.PageView!==false&&!metaEventKeys.has(key)){getMetaFbq(activePixelId)("track","PageView");metaEventKeys.add(key);if(base&&anon)void fetch(base+"/functions/v1/pixel-browser-event",{method:"POST",headers:{apikey:anon,Authorization:"Bearer "+anon,"Content-Type":"application/json"},body:JSON.stringify({slug,event_name:"PageView",event_id:key})}).catch(()=>{});}}catch(error){console.warn("Meta Pixel PageView indisponível",error);}},[activePixelId,product,slug,pixelConfig]);
  useEffect(()=>{if(!done||!paidOrderId||!product||!activePixelId||enabledPixelEvents.Purchase===false)return;try{const key="Purchase:"+paidOrderId;if(metaEventKeys.has(key))return;getMetaFbq(activePixelId)("track","Purchase",{value:Number(total),currency:String(product.currency||"MZN").toUpperCase(),content_name:product.name,content_ids:[product.id],content_type:"product"},{eventID:paidOrderId});metaEventKeys.add(key);}catch(error){console.warn("Meta Pixel Purchase indisponível",error);}},[done,paidOrderId,product,activePixelId,total,pixelConfig]);
- const methods=useMemo(()=>{if(!product)return [];if(product.currency==="ZAR")return ["payfast"];if(product.currency!=="MZN")return [];const listed=Array.isArray(product.payment_methods)?product.payment_methods:Array.isArray(product.allowed_methods)?product.allowed_methods:null;return ["mpesa","emola",...(product.mzn_provider==="debito"||product.allow_mkesh||listed?.includes("mkesh")?["mkesh"]:[]),...(product.mzn_provider==="debito"||product.allow_card||listed?.includes("card")?["card"]:[])];},[product]);
+ const methods=useMemo(()=>{if(!product)return [];if(product.currency==="ZAR")return ["payfast"];if(product.currency!=="MZN")return [];if(product.mzn_provider==="zumbo")return zumboMethods();const listed=Array.isArray(product.payment_methods)?product.payment_methods:Array.isArray(product.allowed_methods)?product.allowed_methods:null;return ["mpesa","emola",...(product.mzn_provider==="debito"||product.allow_mkesh||listed?.includes("mkesh")?["mkesh"]:[]),...(product.mzn_provider==="debito"||product.allow_card||listed?.includes("card")?["card"]:[])];},[product]);
  const nameError=touched.name&&name.trim().split(/\s+/).filter(Boolean).length<2?t.invalidName:"";
  const emailError=touched.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)?t.invalidEmail:"";
  const digits=phone.replace(/\D/g,"");

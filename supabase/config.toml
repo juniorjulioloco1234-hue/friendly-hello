@@ -11,3 +11,6 @@ verify_jwt = false
 
 [functions.debito-webhook]
 verify_jwt = false
+
+[functions.zumbo-webhook]
+verify_jwt = false

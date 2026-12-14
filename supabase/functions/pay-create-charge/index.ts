@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { DEBITO_API, PAY_API, resolveProvider, type Provider } from "../_shared/providers.ts";
 import { markOrderSuccessful } from "../_shared/order-paid.ts";
+import { loadZumboCreds, zumboEstimate, zumboFetch, zumboMpesaEnabled } from "../_shared/zumbopay.ts";
 
 const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,x-client-info,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS"};
 const json = (body: unknown, status=200) => new Response(JSON.stringify(body), {status,headers:{...cors,"Content-Type":"application/json"}});
@@ -21,6 +22,13 @@ const rulesByProvider: Record<Provider,Record<string,Rule>> = {
     mkesh:{currency:"MZN",min:10,phone:/^2588[23]\d{7}$/},
     card:{currency:"MZN",min:50},
     payfast:{currency:"ZAR",min:5,phone:/^27\d{9}$/}
+  },
+  // ZumboPay (MZN only). M-Pesa/e-Mola use STK push (/charges); mKesh and card use the hosted checkout (/payments).
+  zumbo:{
+    mpesa:{currency:"MZN",min:10,phone:/^2588[45]\d{7}$/},
+    emola:{currency:"MZN",min:1,phone:/^2588[67]\d{7}$/},
+    mkesh:{currency:"MZN",min:10,phone:/^2588[23]\d{7}$/},
+    card:{currency:"MZN",min:50}
   }
 };
 
@@ -42,6 +50,7 @@ Deno.serve(async req => {
     const provider=resolveProvider(product.mzn_provider);
     const rule=rulesByProvider[provider][method];
     if(!rule) return json({error:"Método de pagamento inválido."},400);
+    if(provider==="zumbo" && method==="mpesa" && !zumboMpesaEnabled()) return json({error:"O M-Pesa está temporariamente indisponível. Escolha outro método de pagamento."},400);
     if(rule.phone && !rule.phone.test(phone)) return json({error:"Número de telefone inválido para o método seleccionado."},400);
     if(product.currency!==rule.currency) return json({error:"Método de pagamento incompatível com a moeda do produto."},400);
 
@@ -69,7 +78,7 @@ Deno.serve(async req => {
       id:orderId,user_id:ownerId,merchant_id:ownerId,product_id:product.id,customer_id:customer.id,
       idempotency_key:orderId,method,currency:rule.currency,amount,fee,net,state:"pending",
       bumps:validBumps||[],customer_name:name,customer_email:email,customer_contact:phone||null,
-      ...(provider==="debito"?{provider:"debito"}:{})
+      ...(provider!=="pay"?{provider}:{})
     });
     if(orderError) throw orderError;
     if(eventSourceUrl){try{await admin.from("orders").update({event_source_url:eventSourceUrl}).eq("id",orderId);}catch{/* optional tracking metadata must not block payment */}}
@@ -134,6 +143,58 @@ Deno.serve(async req => {
         return json({order_id:orderId,reference:paymentId,fee:0,net:amount,checkout_url:null,state:"successful"},200);
       }
       return json({order_id:orderId,reference:paymentId,fee:0,net:amount,checkout_url:dResult.checkout_url??null,state:"pending"},202);
+    }
+
+    if(provider==="zumbo"){
+      const failOrder=()=>admin.from("orders").update({state:"failed"}).eq("id",orderId);
+      const creds=await loadZumboCreds(admin,ownerId);
+      const walletId=String(creds?.wallets?.[method]||"");
+      if(!creds || !walletId){
+        await failOrder();
+        return json({error:"O comerciante ainda não configurou a ZumboPay para este método de pagamento."},503);
+      }
+      const stk=method==="mpesa" || method==="emola";
+      let result;
+      try{
+        result=stk
+          ? await zumboFetch(creds,"/charges",{method:"POST",idempotencyKey:orderId,body:{wallet_id:walletId,amount,msisdn:phone,customer_name:name,source_id:orderId}})
+          : await zumboFetch(creds,"/payments",{method:"POST",idempotencyKey:orderId,body:{title:String(product.name).slice(0,80),amount,currency:"MZN",channels:[method],wallet_id:walletId,description:"Pedido "+orderId,max_uses:1,expires_at:new Date(Date.now()+24*3600*1000).toISOString()}});
+      }catch(networkError){
+        console.error("pay-create-charge zumbo network",networkError);
+        await failOrder();
+        return json({error:"A ZumboPay demorou a responder. Tente novamente."},504);
+      }
+      if(!result.ok){
+        console.error("pay-create-charge zumbo",result.status,result.errorCode,result.errorMessage);
+        await failOrder();
+        if(result.status===402) return json({error:"O pagamento foi recusado. Verifique o número e o saldo e tente novamente."},400);
+        if([401,403,404].includes(result.status) || result.errorCode==="missing_wallet_id") return json({error:"O comerciante ainda não configurou correctamente a ZumboPay."},503);
+        if(result.status===429) return json({error:"Demasiados pedidos em simultâneo. Tente novamente dentro de instantes."},429);
+        return json({error:"Falha ao iniciar pagamento."},result.status>=500?502:400);
+      }
+      const d=result.body?.data||{};
+      const remoteStatus=String(d.status||"").toLowerCase();
+      if(["failed","declined","cancelled","expired"].includes(remoteStatus)){
+        await failOrder();
+        return json({error:"O pagamento foi recusado. Verifique o número e o saldo e tente novamente."},400);
+      }
+      const reference=String(d.reference||d.payment_id||"").trim()||null;
+      const checkoutUrl=typeof d.checkout_url==="string" && d.checkout_url ? d.checkout_url : null;
+      if(!stk && !checkoutUrl){
+        console.error("pay-create-charge zumbo: checkout_url missing");
+        await failOrder();
+        return json({error:"Falha ao iniciar pagamento."},502);
+      }
+      // Estimate until the webhook (payment.succeeded) reports the real fee/net.
+      const est=zumboEstimate(method,amount);
+      const {error:zUpdateError}=await admin.from("orders").update({reference,fee:est.fee,net:est.net,checkout_url:checkoutUrl,state:"pending"}).eq("id",orderId);
+      if(zUpdateError) throw zUpdateError;
+      // M-Pesa can answer synchronously ("success"): settle right away. Otherwise the webhook settles it.
+      if(stk && remoteStatus==="success"){
+        await markOrderSuccessful(admin,orderId);
+        return json({order_id:orderId,reference:reference||orderId,fee:est.fee,net:est.net,checkout_url:null,state:"successful"},200);
+      }
+      return json({order_id:orderId,reference:reference||orderId,fee:est.fee,net:est.net,checkout_url:checkoutUrl,state:"pending"},202);
     }
 
     const [{data:integration,error:integrationError},{data:secret,error:secretError}]=await Promise.all([
