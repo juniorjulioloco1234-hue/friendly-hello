@@ -17,6 +17,6 @@ jobs:
       - name: Deploy functions
         run: |
           for f in zumbo-webhook pay-create-charge pay-integration-settings save-integration-secrets reconcile-pending; do
-            supabase functions deploy "$f" --project-ref "$PROJECT_REF" --use-api
+            supabase functions deploy "$f" --project-ref "$PROJECT_REF" --use-api --yes
           done
-          supabase functions deploy pay-get-charge --project-ref "$PROJECT_REF" --use-api --no-verify-jwt
+          supabase functions deploy pay-get-charge --project-ref "$PROJECT_REF" --use-api --no-verify-jwt --yes
