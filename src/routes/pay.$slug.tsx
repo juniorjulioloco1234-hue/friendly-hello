@@ -17,7 +17,7 @@ type Bump={id:string;name:string;price:number;description?:string|null;image_url
 type Product={id:string;merchant_id:string;pixel_id?:string|null;user_id?:string;name:string;description:string|null;price:number;currency:string;image_url:string|null;banner_url:string|null;checkout_language:string;store_name?:string;merchant_name?:string;countdown_minutes:number|null;delivery_url:string|null;redirect_url:string|null;payment_methods?:string[];allowed_methods?:string[];allow_mkesh?:boolean;allow_card?:boolean;mzn_provider?:string|null;order_bumps?:Bump[]};
 const metaEventKeys=new Set<string>();
 // ZumboPay products: M-Pesa is hidden until ZumboPay confirms it is back (also set ZUMBO_MPESA_ENABLED on the Edge Functions).
-const zumboMethods=()=>[...(import.meta.env["VITE_ZUMBO_MPESA"]==="true"?["mpesa"]:[]),"emola","mkesh","card"];
+const zumboMethods=()=>["mpesa","emola","mkesh","card"];
 function getMetaFbq(pixelId:string){
  const w=window as any;
  if(!w.fbq){
