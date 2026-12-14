@@ -13,6 +13,20 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
+// App instalável no iPhone (Adicionar ao ecrã principal): ecrãs de arranque por tamanho de iPhone.
+const iosSplash: Array<[number, number, number, number, number]> = [
+  [1320, 2868, 440, 956, 3],
+  [1206, 2622, 402, 874, 3],
+  [1290, 2796, 430, 932, 3],
+  [1179, 2556, 393, 852, 3],
+  [1284, 2778, 428, 926, 3],
+  [1170, 2532, 390, 844, 3],
+  [1242, 2688, 414, 896, 3],
+  [1125, 2436, 375, 812, 3],
+  [828, 1792, 414, 896, 2],
+  [750, 1334, 375, 667, 2],
+];
+
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -89,6 +103,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },
+      { name: "theme-color", content: "#0a0a0a" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-title", content: "PayNow" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "black" },
+      { name: "format-detection", content: "telephone=no" },
     ],
     links: [
       {
@@ -96,6 +116,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/icons/favicon-32.png", type: "image/png", sizes: "32x32" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png", sizes: "180x180" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      ...iosSplash.map(([w, h, dw, dh, ratio]) => ({
+        rel: "apple-touch-startup-image",
+        href: `/splash/${w}x${h}.png`,
+        media: `(device-width: ${dw}px) and (device-height: ${dh}px) and (-webkit-device-pixel-ratio: ${ratio}) and (orientation: portrait)`,
+      })),
     ],
   }),
   shellComponent: RootShell,
